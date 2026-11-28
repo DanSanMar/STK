@@ -54,11 +54,28 @@ menu_informacion() {
                     printf "\033[32mUso:\033[0m Más rápido para revisar problemas de updates.\n"
                     ;;
                 6)
+                    printf "\033[1;36m🔄 REINICIO PENDIENTE\033[0m\n\n"
+                    printf "Consulta rápida y de solo lectura.\n\n"
+                    printf "\033[33mMuestra:\033[0m\n"
+                    printf "  • Marca reboot-required y paquetes implicados\n"
+                    printf "  • Kernel instalado frente al kernel en uso\n"
+                    printf "  • Servicios que needrestart marca para reiniciar\n\n"
+                    printf "\033[32mUso:\033[0m Saber si conviene reiniciar antes de seguir.\n"
+                    ;;
+                7)
+                    printf "\033[1;36m📄 RUTA DE BITÁCORA\033[0m\n\n"
+                    printf "Dónde se guarda el historial de STK.\n\n"
+                    printf "\033[33mMuestra:\033[0m\n"
+                    printf "  • Ruta de la bitácora principal\n"
+                    printf "  • Historial rotado (.1) y bitácora del cron\n\n"
+                    printf "\033[32mUso:\033[0m Copiar o abrir el fichero a mano.\n"
+                    ;;
+                8)
                     printf "\033[1;36m↩ VOLVER\033[0m\n\n"
                     printf "Regresa al menú principal.\n"
                     ;;
             esac'
-        accion=$(echo -e "1. 🌐 Red e interfaces\n2. ⚙️ Estado de servicios y tareas (JOBS4ME)\n3. 💽 Disco y almacenamiento (HARD4ME)\n4. 📜 Bitácora de STK\n5. 📦 Historial de actualizaciones\n6. ↩ Volver" | \
+        accion=$(echo -e "1. 🌐 Red e interfaces\n2. ⚙️ Estado de servicios y tareas (JOBS4ME)\n3. 💽 Disco y almacenamiento (HARD4ME)\n4. 📜 Bitácora de STK\n5. 📦 Historial de actualizaciones\n6. 🔄 Reinicio pendiente\n7. 📄 Ruta de bitácora\n8. ↩ Volver" | \
             stk_fzf preview "Seleccione" "INFORMACIÓN" "$preview_info")
         if [[ $? -ne 0 || "$accion" == *"Volver"* ]]; then break; fi
         case ${accion%%.*} in
@@ -101,6 +118,8 @@ menu_informacion() {
             3) ejecutar_hard4me ;;
             4) ver_logs ;;
             5) ver_logs_actualizaciones ;;
+            6) stk_estado_reinicio ;;
+            7) stk_ruta_bitacora ;;
         esac
     done
 }
@@ -289,17 +308,27 @@ menu_mantenimiento() {
                     printf "\033[32mUso:\033[0m Evita que la bitácora crezca sin control.\n"
                     ;;
                 4)
+                    printf "\033[1;36m🔧 DIAGNÓSTICO DE STK\033[0m\n\n"
+                    printf "Compatibilidad de la terminal con STK.\n\n"
+                    printf "\033[33mMuestra:\033[0m\n"
+                    printf "  • Sistema, Bash, TERM y TTY detectados\n"
+                    printf "  • Versión/capacidades de fzf y sockets\n"
+                    printf "  • Temporal, bitácora y avisos activos\n\n"
+                    printf "\033[32mUso:\033[0m Depurar menús o ejecutar STK por soporte.\n"
+                    ;;
+                5)
                     printf "\033[1;36m↩ VOLVER\033[0m\n\n"
                     printf "Regresa al menú principal.\n"
                     ;;
             esac'
-        accion=$(echo -e "1. 🧹 Limpieza auto\n2. ✋ Limpieza manual\n3. 🔄 Rotar logs\n4. ↩ Volver" | \
+        accion=$(echo -e "1. 🧹 Limpieza auto\n2. ✋ Limpieza manual\n3. 🔄 Rotar logs\n4. 🔧 Diagnóstico de STK\n5. ↩ Volver" | \
             stk_fzf preview "Seleccione" "MANTENIMIENTO" "$preview_mant")
         if [[ $? -ne 0 || "$accion" == *"Volver"* ]]; then break; fi
         case ${accion%%.*} in
             1) stk_limpiar; mostrar_logo; stk_limpieza completa; stk_volver_menu ;;
             2) stk_limpieza_manual_menu ;;
             3) rotar_logs ;;
+            4) stk_limpiar; mostrar_logo; stk_diagnostico; stk_volver_menu ;;
         esac
     done
 }

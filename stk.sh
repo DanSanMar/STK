@@ -316,6 +316,69 @@ ver_logs_actualizaciones() {
     trap salir SIGINT SIGTERM
 }
 
+# Consulta de solo lectura: ¿hay un reinicio pendiente?
+stk_estado_reinicio() {
+    stk_limpiar
+    mostrar_logo
+    pintar "$CIAN" "--- ESTADO DE REINICIO ---"
+    local pendiente=false
+
+    if [ -f /var/run/reboot-required ] || [ -f /run/reboot-required ]; then
+        pendiente=true
+        echo -e " ${AMARILLO}⚠️ Reinicio recomendado${RESET}"
+        local pkgs="/var/run/reboot-required.pkgs"
+        [ -f "$pkgs" ] || pkgs="/run/reboot-required.pkgs"
+        if [ -f "$pkgs" ] && [ -s "$pkgs" ]; then
+            echo -e "   Paquetes: ${BLANCO}$(sort -u "$pkgs" 2>/dev/null | tr '\n' ' ')${RESET}"
+        fi
+    else
+        echo -e " ${VERDE}✔ No hay reinicio pendiente (reboot-required).${RESET}"
+    fi
+
+    local run_kernel latest_kernel
+    run_kernel=$(uname -r 2>/dev/null)
+    latest_kernel=$(ls -1 /boot/vmlinuz-* 2>/dev/null | sed 's#.*/vmlinuz-##' | grep -E '[0-9]' | sort -V | tail -n1)
+    if [ -n "$latest_kernel" ] && [ "$latest_kernel" != "$run_kernel" ]; then
+        pendiente=true
+        echo -e " ${AMARILLO}⚠️ Kernel nuevo instalado: ${BLANCO}$latest_kernel${RESET} (en uso: $run_kernel)"
+    else
+        echo -e " ${VERDE}✔ Kernel en uso actualizado.${RESET}"
+    fi
+
+    if command -v needrestart >/dev/null 2>&1; then
+        local svcs
+        svcs=$(needrestart -b 2>/dev/null | awk -F': ' '/NEEDRESTART-SVC/ {print $2}' | tr '\n' ' ')
+        if [ -n "$svcs" ]; then
+            pendiente=true
+            echo -e " ${AMARILLO}⚠️ Servicios que requieren reinicio: ${BLANCO}$svcs${RESET}"
+        else
+            echo -e " ${VERDE}✔ needrestart no reporta servicios pendientes.${RESET}"
+        fi
+    fi
+
+    if [ "$pendiente" = true ]; then
+        registrar_log "$LOG_WARN" "Consulta: reinicio pendiente detectado"
+    else
+        registrar_log "$LOG_INFO" "Consulta: sin reinicio pendiente"
+    fi
+    echo ""
+    stk_volver_menu "Presione Enter para volver..."
+    trap salir SIGINT SIGTERM
+}
+
+# Muestra la ruta de la bitácora principal y sus copias/hermanas.
+stk_ruta_bitacora() {
+    stk_limpiar
+    mostrar_logo
+    pintar "$CIAN" "--- RUTA DE BITÁCORA ---"
+    echo -e " ${AZUL}Bitácora principal:${RESET} ${BLANCO}$LOG_FILE${RESET}"
+    [ -f "${LOG_FILE}.1" ] && echo -e " ${AZUL}Historial (.1):${RESET}   ${BLANCO}${LOG_FILE}.1${RESET}"
+    [ -f /var/log/stk_cron.log ] && echo -e " ${AZUL}Bitácora cron:${RESET}     ${BLANCO}/var/log/stk_cron.log${RESET}"
+    echo ""
+    stk_volver_menu "Presione Enter para volver..."
+    trap salir SIGINT SIGTERM
+}
+
 get_package_name() {
     local tool="$1"
 
