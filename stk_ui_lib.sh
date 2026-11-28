@@ -203,6 +203,17 @@ stk_fzf() {
                 --color="$FZF_COLORES"
             )
 
+            # Líneas separadoras (texto atenuado): no son opciones, así que el
+            # cursor las salta según la dirección de navegación en vez de
+            # detenerse sobre ellas. Requiere fzf >= 0.45 (acción transform).
+            if [ "${STK_FZF_DISPONIBLE:-false}" = true ] \
+               && declare -F stk_version_ge >/dev/null 2>&1 \
+               && stk_version_ge "${STK_FZF_VERSION:-0}" 0.45.0; then
+                fzf_args+=(
+                    --bind='focus:transform:case "{}" in *"Submenús"*) case "{fzf:action}" in *up*) echo up;; *) echo down;; esac;; esac'
+                )
+            fi
+
             # El ticker usa este comando para regenerar el logo en caliente.
             STK_HEADER_REFRESH_CMD=(logo_texto "$modo")
             stk_fzf_ejecutar "$prompt_text" "$logo" "$dato" "${fzf_args[@]}"
