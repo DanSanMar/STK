@@ -2899,14 +2899,17 @@ menu() {
     while true; do
         stk_limpiar
 
-opciones="0. 🤖 | MODO AUTO       | Update + Servicios + Auditoria + Limpieza
-1. 📊 | MONITORIZACIÓN  | Rendimiento, red, disco y servicios
-2. 🛡️ | SEGURIDAD       | Auditoria de red, procesos y firewall
-3. 📦 | SOFTWARE        | Actualización e instalación
-4. ⚙️ | ADMINISTRACIÓN  | Usuarios, servicios y backups
-5. 🧹 | MANTENIMIENTO   | Limpieza de sistema y logs
-6. 📅 | TAREAS AUTO     | Programar tareas automáticas
-7. ❌ | SALIR           | Control+C"
+opciones="0. 🤖 | MODO AUTO         | Update + Servicios + Auditoria + Limpieza
+1. 📈 | DASHBOARD         | Vista en vivo del equipo (DASH4ME)
+2. 🛡️ | AUDITORÍA RÁPIDA  | Informe de seguridad del sistema
+     \e[90m─── Submenús ───────────────────────────────────────\e[0m
+3. 📊 | INFORMACIÓN       | Red, servicios, disco y registros
+4. 🛡️ | SEGURIDAD         | Procesos, auditoría y firewall
+5. ⚙️ | ADMINISTRACIÓN    | Usuarios, servicios y backups
+6. 📦 | SOFTWARE          | Actualización e instalación
+7. 🧹 | MANTENIMIENTO     | Limpieza y rotación de logs
+8. 📅 | TAREAS AUTO       | Programar tareas automáticas
+9. ❌ | SALIR             | Control+C"
 
         # Capturamos la selección
         seleccion=$(echo -e "$opciones" | stk_fzf_menu "Seleccione" "System Tool Kit")
@@ -2914,29 +2917,36 @@ opciones="0. 🤖 | MODO AUTO       | Update + Servicios + Auditoria + Limpieza
         # Salida si se cancela con ESC o si está vacío
         if [ $? -ne 0 ] || [ -z "$seleccion" ]; then salir; fi
 
+        # La línea separadora no es una opción: se ignora y se vuelve a mostrar.
+        [[ "$seleccion" =~ ^[0-9]+\. ]] || continue
+
         # Extraemos solo el número antes del punto para el case
         case ${seleccion%%.*} in
 
-            0) # --- MODO AUTO ---
+            0) # --- MODO AUTO (enlace directo) ---
                 modo_auto
                 ;;
 
-            1) menu_monitoreo ;;
+            1) ejecutar_dash4me ;;            # --- DASHBOARD (enlace directo) ---
 
-            2) menu_seguridad ;;
+            2) auditoria_seguridad ;;          # --- AUDITORÍA RÁPIDA (enlace directo) ---
 
-            3) menu_software ;;
+            3) menu_informacion ;;
 
-            4) menu_administracion ;;
+            4) menu_seguridad ;;
 
-            5) menu_mantenimiento ;;
+            5) menu_administracion ;;
 
-            6)
+            6) menu_software ;;
+
+            7) menu_mantenimiento ;;
+
+            8)
                 # Gestor de tareas automatizadas
                 ejecutar_stk_cron
                 ;;
 
-            7) salir ;;
+            9) salir ;;
         esac
     done
 }

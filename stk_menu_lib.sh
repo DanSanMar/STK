@@ -3,57 +3,66 @@
 # Requiere stk_ui_lib.sh y las funciones de acción de stk.sh.
 # ==============================================================================
 
-# --- SUBMENÚ MONITORIZACIÓN ---
-menu_monitoreo() {
+# --- SUBMENÚ INFORMACIÓN (consultar; el monitor en vivo está en Dashboard) ---
+menu_informacion() {
     while true; do
         stk_limpiar
-        local preview_mon='
+        local preview_info='
             sel="$1"
             case "${sel%%.*}" in
                 1)
-                    printf "\033[1;36m📈 RENDIMIENTO DEL SISTEMA\033[0m\n\n"
-                    printf "Monitor en vivo (DASH4ME).\n\n"
-                    printf "\033[33mMuestra:\033[0m\n"
-                    printf "  • CPU, RAM, disco y red\n"
-                    printf "  • Temperaturas y GPU (si disponible)\n"
-                    printf "  • Arranque y estado general\n\n"
-                    printf "\033[32mUso:\033[0m Ver el estado del equipo en tiempo real.\n"
-                    ;;
-                2)
-                    printf "\033[1;36m🌐 REDES Y PUERTOS\033[0m\n\n"
-                    printf "Submenú de red local.\n\n"
+                    printf "\033[1;36m🌐 RED E INTERFACES\033[0m\n\n"
+                    printf "Información de red y auditoría de exposición local.\n\n"
                     printf "\033[33mIncluye:\033[0m\n"
-                    printf "  • Información de red (IP, gateway, DNS, interfaces)\n"
-                    printf "  • Escaneo de red local y puertos (LOCALSCAN4ME)\n\n"
+                    printf "  • IP, gateway, DNS y estado de Internet\n"
+                    printf "  • Detalle por interfaz (RX/TX, Wi-Fi)\n"
+                    printf "  • Inventario de dispositivos y puertos (LOCALSCAN4ME)\n\n"
                     printf "\033[32mUso:\033[0m Diagnóstico rápido de conectividad y exposición.\n"
                     ;;
-                3)
-                    printf "\033[1;36m⚙️ ANÁLISIS DE SERVICIOS\033[0m\n\n"
+                2)
+                    printf "\033[1;36m⚙️ ESTADO DE SERVICIOS Y TAREAS\033[0m\n\n"
                     printf "Dashboard de servicios y tareas (JOBS4ME).\n\n"
                     printf "\033[33mMuestra:\033[0m\n"
                     printf "  • Servicios systemd y su estado\n"
                     printf "  • Tareas programadas / cron\n\n"
-                    printf "\033[32mUso:\033[0m Detectar fallos o cargas anómalas.\n"
+                    printf "\033[32mUso:\033[0m Consultar fallos o cargas anómalas.\n"
                     ;;
-                4)
-                    printf "\033[1;36m💽 ANÁLISIS DE DISCO\033[0m\n\n"
+                3)
+                    printf "\033[1;36m💽 DISCO Y ALMACENAMIENTO\033[0m\n\n"
                     printf "Dashboard de discos (HARD4ME).\n\n"
                     printf "\033[33mMuestra:\033[0m\n"
                     printf "  • Salud SMART/NVMe y temperatura\n"
                     printf "  • Uso, inodos, rendimiento y capas\n\n"
                     printf "\033[32mUso:\033[0m Anticipar problemas de almacenamiento.\n"
                     ;;
+                4)
+                    printf "\033[1;36m📜 BITÁCORA DE STK\033[0m\n\n"
+                    printf "Historial completo de eventos de STK.\n\n"
+                    printf "\033[33mMuestra:\033[0m\n"
+                    printf "  • Acciones del sistema y mantenimiento\n"
+                    printf "  • Advertencias y errores\n"
+                    printf "  • Cambios de usuarios, servicios y permisos\n\n"
+                    printf "\033[32mUso:\033[0m Vista general para auditar lo que hizo STK.\n"
+                    ;;
                 5)
+                    printf "\033[1;36m📦 HISTORIAL DE ACTUALIZACIONES\033[0m\n\n"
+                    printf "Vista filtrada solo de actualizaciones.\n\n"
+                    printf "\033[33mMuestra:\033[0m\n"
+                    printf "  • Actualizaciones de paquetes y sistema\n"
+                    printf "  • Errores/incidencias de gestores\n"
+                    printf "  • Resultados de apt/dnf/pacman/zypper/rpm-ostree\n\n"
+                    printf "\033[32mUso:\033[0m Más rápido para revisar problemas de updates.\n"
+                    ;;
+                6)
                     printf "\033[1;36m↩ VOLVER\033[0m\n\n"
                     printf "Regresa al menú principal.\n"
                     ;;
             esac'
-        accion=$(echo -e "1. 📈 Rendimiento del Sistema\n2. 🌐 Redes y puertos abiertos\n3. ⚙️ Análisis de Servicios\n4. 💽 Análisis de Disco\n5. ↩ Volver" | \
-            stk_fzf preview "Seleccione" "MONITORIZACIÓN" "$preview_mon")
+        accion=$(echo -e "1. 🌐 Red e interfaces\n2. ⚙️ Estado de servicios y tareas (JOBS4ME)\n3. 💽 Disco y almacenamiento (HARD4ME)\n4. 📜 Bitácora de STK\n5. 📦 Historial de actualizaciones\n6. ↩ Volver" | \
+            stk_fzf preview "Seleccione" "INFORMACIÓN" "$preview_info")
         if [[ $? -ne 0 || "$accion" == *"Volver"* ]]; then break; fi
         case ${accion%%.*} in
-            1) ejecutar_dash4me ;;
-            2)
+            1)
                 # --- SUBMENÚ FUSIONADO DE REDES ---
                 while true; do
                     stk_limpiar
@@ -76,7 +85,7 @@ menu_monitoreo() {
                                 printf "  • Puertos abiertos/servicios detectados\n"
                                 ;;
                             3)
-                                printf "\033[1;36m↩ VOLVER\033[0m\n\nRegresa a Monitorización.\n"
+                                printf "\033[1;36m↩ VOLVER\033[0m\n\nRegresa a Información.\n"
                                 ;;
                         esac'
                     red_accion=$(echo -e "1. 🌐 Información de red\n2. 🔎 Escaneo de red y puertos (LOCALSCAN4ME)\n3. ↩ Volver" | \
@@ -88,8 +97,10 @@ menu_monitoreo() {
                     esac
                 done
                 ;;
-            3) ejecutar_jobs4me ;;
-            4) ejecutar_hard4me ;;
+            2) ejecutar_jobs4me ;;
+            3) ejecutar_hard4me ;;
+            4) ver_logs ;;
+            5) ver_logs_actualizaciones ;;
         esac
     done
 }
@@ -140,7 +151,7 @@ menu_seguridad() {
         esac
     done
 }
-# --- SUBMENÚ SOFTWARE ---
+# --- SUBMENÚ SOFTWARE Y ACTUALIZACIONES ---
 menu_software() {
     while true; do
         stk_limpiar
@@ -160,40 +171,34 @@ menu_software() {
                     printf "\033[32mUso:\033[0m Cuando quieres control total sobre la actualización.\n"
                     ;;
                 2)
-                    printf "\033[1;36m📦 INSTALL4ME\033[0m\n\n"
-                    printf "Instalador por categorías.\n\n"
-                    printf "\033[33mPermite:\033[0m\n"
-                    printf "  • Instalar software desde repos, Flatpak, GitHub, AUR\n"
-                    printf "  • Navegar por categorías de aplicaciones\n\n"
-                    printf "\033[32mUso:\033[0m Descubrir e instalar programas guiado por menús.\n"
+                    printf "\033[1;36m📦 GESTIONAR PROGRAMAS\033[0m\n\n"
+                    printf "Instalación y desinstalación de software.\n\n"
+                    printf "\033[33mIncluye:\033[0m\n"
+                    printf "  • Instalador por categorías (INSTALL4ME)\n"
+                    printf "  • Instalar un paquete por nombre\n"
+                    printf "  • Desinstalar un paquete existente\n\n"
+                    printf "\033[32mUso:\033[0m Elige el modo que mejor encaje.\n"
                     ;;
                 3)
-                    printf "\033[1;36m➕ INSTALAR / DESINSTALAR\033[0m\n\n"
-                    printf "Gestión rápida de un paquete por nombre.\n\n"
-                    printf "\033[33mPermite:\033[0m\n"
-                    printf "  • Instalar un programa indicando su nombre\n"
-                    printf "  • Desinstalar un programa existente\n\n"
-                    printf "\033[32mUso:\033[0m Cuando ya sabes el nombre exacto del paquete.\n"
-                    ;;
-                4)
                     printf "\033[1;36m↩ VOLVER\033[0m\n\n"
                     printf "Regresa al menú principal.\n"
                     ;;
             esac'
-        accion=$(echo -e "1. 🔄 Actualización del Sistema (Asistida)\n2. 📦 Instalador por categorías (INSTALL4ME)\n3. ➕ Instalar / Desinstalar programa\n4. ↩ Volver" | \
-            stk_fzf preview "Seleccione" "SOFTWARE" "$preview_soft")
+        accion=$(echo -e "1. 🔄 Actualización del Sistema (Asistida)\n2. 📦 Gestionar programas\n3. ↩ Volver" | \
+            stk_fzf preview "Seleccione" "SOFTWARE Y ACTUALIZACIONES" "$preview_soft")
         if [[ $? -ne 0 || "$accion" == *"Volver"* ]]; then break; fi
         case ${accion%%.*} in
             1) Actualizar_sistema ;;
-            2) ejecutar_install4me ;;
-            3)
+            2)
+                # Instalador por categorías + gestión rápida por nombre.
                 while true; do
                     stk_limpiar
-                    accion_inst=$(echo -e "1. Instalar programa\n2. Desinstalar programa\n3. ↩ Volver" | stk_fzf_menu "Seleccione" "INSTALAR / DESINSTALAR")
+                    accion_inst=$(echo -e "1. 📦 Instalador por categorías (INSTALL4ME)\n2. ➕ Instalar por nombre\n3. ➖ Desinstalar por nombre\n4. ↩ Volver" | stk_fzf_menu "Seleccione" "GESTIONAR PROGRAMAS")
                     if [[ $? -ne 0 || "$accion_inst" == *"Volver"* ]]; then break; fi
                     case ${accion_inst%%.*} in
-                        1) instalar_programa ;;
-                        2) desinstalar_programa ;;
+                        1) ejecutar_install4me ;;
+                        2) instalar_programa ;;
+                        3) desinstalar_programa ;;
                     esac
                 done
                 ;;
@@ -217,8 +222,8 @@ menu_administracion() {
                     printf "  • Eliminar usuarios\n"
                     ;;
                 2)
-                    printf "\033[1;36m⚙️ GESTIÓN DE SERVICIOS\033[0m\n\n"
-                    printf "Control de servicios systemd.\n\n"
+                    printf "\033[1;36m⚙️ CONTROL DE SERVICIOS (SYSTEMD)\033[0m\n\n"
+                    printf "Acción sobre servicios systemd (a diferencia del estado en Información).\n\n"
                     printf "\033[33mPermite:\033[0m\n"
                     printf "  • Ver servicios fallidos/activos\n"
                     printf "  • Reiniciar, detener o ver estado\n"
@@ -238,7 +243,7 @@ menu_administracion() {
                     printf "Regresa al menú principal.\n"
                     ;;
             esac'
-        accion=$(echo -e "1. 👤 Gestión de Usuarios\n2. ⚙️ Gestión de Servicios\n3. 💾 Gestión de Backups\n4. ↩ Volver" | \
+        accion=$(echo -e "1. 👤 Gestión de Usuarios\n2. ⚙️ Control de servicios (systemd)\n3. 💾 Gestión de Backups\n4. ↩ Volver" | \
             stk_fzf preview "Seleccione" "ADMINISTRACIÓN" "$preview_admin")
         if [[ $? -ne 0 || "$accion" == *"Volver"* ]]; then break; fi
         case ${accion%%.*} in
@@ -248,7 +253,7 @@ menu_administracion() {
         esac
     done
 }
-# --- SUBMENÚ MANTENIMIENTO ---
+# --- SUBMENÚ MANTENIMIENTO (solo acciones; las consultas están en Información) ---
 menu_mantenimiento() {
     while true; do
         stk_limpiar
@@ -275,24 +280,6 @@ menu_mantenimiento() {
                     printf "\033[32mUso:\033[0m Control fino cuando no quieres limpiar todo.\n"
                     ;;
                 3)
-                    printf "\033[1;36m📜 BITÁCORA DE STK\033[0m\n\n"
-                    printf "Historial completo de eventos de STK.\n\n"
-                    printf "\033[33mMuestra:\033[0m\n"
-                    printf "  • Acciones del sistema y mantenimiento\n"
-                    printf "  • Advertencias y errores\n"
-                    printf "  • Cambios de usuarios, servicios y permisos\n\n"
-                    printf "\033[32mUso:\033[0m Vista general para auditar lo que hizo STK.\n"
-                    ;;
-                4)
-                    printf "\033[1;36m📦 LOGS DE ACTUALIZACIONES\033[0m\n\n"
-                    printf "Vista filtrada solo de actualizaciones.\n\n"
-                    printf "\033[33mMuestra:\033[0m\n"
-                    printf "  • Actualizaciones de paquetes y sistema\n"
-                    printf "  • Errores/incidencias de gestores de paquetes\n"
-                    printf "  • Resultados de apt/dnf/pacman/zypper/rpm-ostree\n\n"
-                    printf "\033[32mUso:\033[0m Más rápido para revisar problemas de updates.\n"
-                    ;;
-                5)
                     printf "\033[1;36m🔄 ROTAR LOGS\033[0m\n\n"
                     printf "Mantenimiento del archivo de bitácora.\n\n"
                     printf "\033[33mHace:\033[0m\n"
@@ -301,20 +288,18 @@ menu_mantenimiento() {
                     printf "  • Reafirma permisos seguros del log\n\n"
                     printf "\033[32mUso:\033[0m Evita que la bitácora crezca sin control.\n"
                     ;;
-                6)
+                4)
                     printf "\033[1;36m↩ VOLVER\033[0m\n\n"
                     printf "Regresa al menú principal.\n"
                     ;;
             esac'
-        accion=$(echo -e "1. 🧹 Limpieza auto\n2. ✋ Limpieza manual\n3. 📜 Bitácora de STK\n4. 📦 Logs de actualizaciones\n5. 🔄 Rotar logs\n6. ↩ Volver" | \
+        accion=$(echo -e "1. 🧹 Limpieza auto\n2. ✋ Limpieza manual\n3. 🔄 Rotar logs\n4. ↩ Volver" | \
             stk_fzf preview "Seleccione" "MANTENIMIENTO" "$preview_mant")
         if [[ $? -ne 0 || "$accion" == *"Volver"* ]]; then break; fi
         case ${accion%%.*} in
             1) stk_limpiar; mostrar_logo; stk_limpieza completa; stk_volver_menu ;;
             2) stk_limpieza_manual_menu ;;
-            3) ver_logs ;;
-            4) ver_logs_actualizaciones ;;
-            5) rotar_logs ;;
+            3) rotar_logs ;;
         esac
     done
 }

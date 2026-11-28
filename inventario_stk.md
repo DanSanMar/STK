@@ -54,7 +54,7 @@
 | 1. CONFIGURACIÓN Y CONSTANTES | 4 | Versión, colores, `FZF_COLORES`, logs, `SCRIPT_DIR`, carga de librerías |
 | 2. CAPA DE UI & HELPERS | 73 | Métricas visuales y dashboard rápido (el resto de UI está en `stk_ui_lib.sh`) |
 | 3. CAPA DE UTILIDADES (CORE) | 156 | Logs, dependencias, validaciones, convertidores de red |
-| 4. MÓDULOS DE ACCIÓN | 645 | Monitorización, seguridad, actualización, usuarios, servicios, backups |
+| 4. MÓDULOS DE ACCIÓN | 645 | Información, seguridad, actualización, usuarios, servicios, backups |
 | 5. ORQUESTACIÓN | 2878 | Señales, ejecutores externos, `menu()` |
 | 5.4 Arranque | 3026 | Root check, bitácora, distro/`Package`, OSTree, dependencias, constantes, flags |
 
@@ -87,7 +87,7 @@
 
 ### Funciones en `stk_menu_lib.sh` (5)
 
-`menu_monitoreo`, `menu_seguridad`, `menu_software`, `menu_administracion`, `menu_mantenimiento`.
+`menu_informacion`, `menu_seguridad`, `menu_software`, `menu_administracion`, `menu_mantenimiento`.
 `menu()` en `stk.sh` es el despacho (53 líneas).
 
 ---
