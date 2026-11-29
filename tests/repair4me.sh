@@ -45,6 +45,12 @@ dpkg() { printf 'bash: /usr/bin/bash\n'; }
 paquetes=$(extraer_paquetes_deb '??5?????? c /usr/bin/bash')
 check "extraer paquetes deb" "$paquetes" "bash"
 
+entradas=$(extraer_db_pacman_danada \
+    'error: no se pudo abrir /var/lib/pacman/local/electron43-43.8.9-1/files')
+check "extraer DB local pacman danada" "$entradas" "electron43-43.8.9-1"
+paquetes=$(paquetes_desde_dirs_pacman electron43-43.8.9-1)
+check "paquete desde entrada local" "$paquetes" "electron43"
+
 confirmar() { return 1; }
 ejecutar_paso() { printf 'EJECUTADO\n'; }
 salida_remed=$(ofrecer_remediacion pacman 'advertencia: electron43: x' 2>&1)

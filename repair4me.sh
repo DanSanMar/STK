@@ -263,6 +263,24 @@ extraer_paquetes_pacman() {
     } | sort -u
 }
 
+# Entradas locales de pacman con desc/files ilegibles o ausentes.
+extraer_db_pacman_danada() {
+    printf '%s\n' "$1" | sed -nE 's@.*/var/lib/pacman/local/([^/]+)/(desc|files).*@\1@p' | sort -u
+}
+
+paquetes_desde_dirs_pacman() {
+    local dir pkg
+    for dir in "$@"; do
+        [ -n "$dir" ] || continue
+        pkg=""
+        while IFS= read -r p; do
+            case "$dir" in "$p"-*) pkg="$p"; break ;; esac
+        done < <(pacman -Qq 2>/dev/null)
+        [ -n "$pkg" ] || pkg=$(printf '%s' "$dir" | sed -E 's/-[0-9][^-]*-[0-9][^-]*$//')
+        printf '%s\n' "$pkg"
+    done | sort -u
+}
+
 extraer_paquetes_rpm() {
     local salida="$1" archivo pkg
     {
@@ -371,8 +389,81 @@ ejecutar_paso() {
     return "$rc"
 }
 
+# Caso especial de pacman: si falta desc/files en /var/lib/pacman/local,
+# una reinstalación normal no puede ni prepararse. Se repara la entrada local
+# con copia de seguridad previa, siempre confirmada.
+ofrecer_reparacion_db_pacman() {
+    local dirs="$1" dir pkg paquetes backup="" rc=0
+    paquetes=$(paquetes_desde_dirs_pacman $dirs)
+
+    echo ""
+    echo -e " ${ROJO_BRILLANTE}⚠ Base de datos local de pacman dañada:${RESET}"
+    for dir in $dirs; do nota "$dir"; done
+    echo -e " ${AMARILLO}Una reinstalación normal no puede continuar: pacman no puede leer esos metadatos.${RESET}"
+    nota "Procedimiento guiado (3 pasos, con copia de seguridad):"
+    nota "  1. Copiar las entradas dañadas a $REPORT_DIR"
+    nota "  2. Retirar SOLO esas entradas de /var/lib/pacman/local"
+    nota "  3. Reinstalar: ${paquetes:-paquetes afectados}"
+
+    if ! confirmar "¿Reparar la base de datos local de pacman?" N; then
+        registrar_log "$LOG_INFO" "Reparación de DB de pacman rechazada: $dirs"
+        return 0
+    fi
+
+    backup="$REPORT_DIR/db_backup_$(date '+%Y%m%d_%H%M%S')"
+    if ! mkdir -p "$backup" 2>/dev/null; then
+        alerta "No se pudo crear la copia de seguridad. Se aborta por seguridad."
+        registrar_log "$LOG_ERR" "Reparación de DB abortada: no se pudo crear $backup"
+        return 1
+    fi
+    for dir in $dirs; do
+        [[ "$dir" =~ ^[A-Za-z0-9._+@-]+$ ]] || {
+            alerta "Nombre de entrada no válido, se ignora: $dir"
+            continue
+        }
+        if [ -e "/var/lib/pacman/local/$dir" ]; then
+            cp -a "/var/lib/pacman/local/$dir" "$backup/" 2>/dev/null || {
+                alerta "No se pudo copiar $dir. Se aborta por seguridad."
+                return 1
+            }
+        fi
+    done
+    ok "Copia de seguridad guardada en: $backup"
+    registrar_log "$LOG_WARN" "Copia de seguridad de DB de pacman en $backup"
+
+    for dir in $dirs; do
+        [[ "$dir" =~ ^[A-Za-z0-9._+@-]+$ ]] || continue
+        if [ -d "/var/lib/pacman/local/$dir" ]; then
+            if rm -rf -- "/var/lib/pacman/local/$dir"; then
+                ok "Entrada dañada retirada: $dir"
+                registrar_log "$LOG_WARN" "Entrada local de pacman retirada tras copia: $dir"
+            else
+                alerta "No se pudo retirar la entrada: $dir"
+                registrar_log "$LOG_ERR" "No se pudo retirar la entrada local: $dir"
+                rc=1
+            fi
+        fi
+    done
+    [ "$rc" -ne 0 ] && return "$rc"
+
+    [ -n "$paquetes" ] || { alerta "No se pudieron identificar los paquetes; no se reinstala."; return 1; }
+    ejecutar_paso 900 "Reinstalar tras reparar la base de datos" "pacman -S $paquetes" pacman
+}
+
 ofrecer_remediacion() {
-    local gestor="$1" salida="$2" paquetes="" cmd=""
+    local gestor="$1" salida="$2" solo_db="${3:-false}" paquetes="" cmd="" dirs=""
+
+    # Pacman con metadatos locales dañados: se atiende antes que cualquier
+    # reinstalación, que de otro modo fallaría otra vez.
+    if [ "$gestor" = pacman ]; then
+        dirs=$(extraer_db_pacman_danada "$salida")
+        if [ -n "$dirs" ]; then
+            ofrecer_reparacion_db_pacman "$dirs"
+            return 0
+        fi
+    fi
+    [ "$solo_db" = true ] && return 0
+
     case "$gestor" in
         apt)            paquetes=$(extraer_paquetes_deb "$salida") ;;
         pacman)         paquetes=$(extraer_paquetes_pacman "$salida") ;;
@@ -390,6 +481,11 @@ ofrecer_remediacion() {
     if confirmar "¿Reinstalar esos paquetes ahora?" N; then
         registrar_log "$LOG_WARN" "Remediación aceptada ($gestor): $cmd"
         ejecutar_paso 900 "Reinstalar paquetes con incidencias" "$cmd" "$gestor"
+        # Si la reinstalación falla por metadatos rotos, se ofrece la reparación
+        # de la DB local en lugar de proponer la misma reinstalación otra vez.
+        if [ "$PASO_RC" -ne 0 ] && [ -n "$(extraer_db_pacman_danada "$PASO_SALIDA")" ]; then
+            ofrecer_reparacion_db_pacman "$(extraer_db_pacman_danada "$PASO_SALIDA")"
+        fi
     else
         registrar_log "$LOG_INFO" "Remediación propuesta y rechazada ($gestor): $cmd"
     fi
@@ -443,6 +539,9 @@ mostrar_ayuda() {
     echo "  Zypper   : zypper verify, rpm -Va → zypper install --force"
     echo "  APK      : apk audit              → apk fix"
     echo "  OSTree   : rpm-ostree status (solo lectura)"
+    echo ""
+    echo -e "${AMARILLO}Si faltan desc/files en /var/lib/pacman/local, se ofrece una reparación"
+    echo -e "guiada de la DB local (copia + retirada de la entrada + reinstalación).${RESET}"
     echo ""
     echo -e "${ROJO_BRILLANTE}Requiere root. No desbloquea, no reinicia servicios ni el sistema.${RESET}"
 }

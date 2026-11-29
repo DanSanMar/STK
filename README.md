@@ -4,7 +4,7 @@
 <img width="500" height="300" alt="STK Banner" src="https://github.com/DanSanMar/STK/blob/main/img/Pasted%20Image.png" />
 
 <!-- ETIQUETAS ESENCIALES -->
-![Version](https://img.shields.io/badge/versión-7.1.9-blue?style=flat-square&logo=github)
+![Version](https://img.shields.io/badge/versión-7.1.10-blue?style=flat-square&logo=github)
 ![Estado](https://img.shields.io/badge/estado-En%20Desarrollo-yellow?style=flat-square&logo=github)
 ![Linux](https://img.shields.io/badge/plataforma-Linux-success?style=flat-square&logo=linux)
 ![Bash](https://img.shields.io/badge/bash-4.0+-brightgreen?style=flat-square&logo=gnu-bash)
@@ -13,7 +13,7 @@
 ![GitHub stars](https://img.shields.io/github/stars/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 ![GitHub last commit](https://img.shields.io/github/last-commit/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 
-# 🛠️ STK - System Tool Kit (v7.1.9)
+# 🛠️ STK - System Tool Kit (v7.1.10)
 
 </div>
 
@@ -198,7 +198,11 @@ Si ya has clonado STK, ejecuta `sudo ./stk2.sh` y elige `s` cuando falten herram
 
 ## 📝 Registro de Cambios
 
-### 📝 v7.1.9 (Actual)
+### 📝 v7.1.10 (Actual)
+* **Pacman con base de datos local dañada:** Cuando `pacman -Qkk` o una reinstalación informan de `desc`/`files` ilegibles en `/var/lib/pacman/local/...`, REPAIR4ME ya no propone una reinstalación que no puede ni prepararse. Detecta las entradas rotas y ofrece un procedimiento guiado: copia de seguridad en `/var/log/repair4me/`, retirada **solo** de esas entradas (nombre validado) y reinstalación del paquete deducido. Todo con confirmación y registro en bitácora.
+* Si la reinstalación vuelve a fallar por metadatos rotos, se ofrece directamente la reparación de la DB local en lugar de repetir el mismo comando.
+
+### 📝 v7.1.9
 * **REPAIR4ME no parece cerrarse en vacío:** Al volver de un menú FZF podía quedar un Enter pendiente en el tty que consumía la primera confirmación; con un solo paso (p. ej. `pacman -Qkk`) el módulo terminaba al instante y el padre limpiaba la pantalla. Ahora se descarta ese Enter sobrante antes de empezar.
 * **Resultado visible:** Al terminar se muestra siempre un resumen (`Pasos ejecutados`, ruta de informes) y una pausa antes de volver a Software, de modo que no se pierde la salida aunque el menú padre redibuje.
 
