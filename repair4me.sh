@@ -425,20 +425,21 @@ ejecutar_paso() {
         # Un paquete con "2 archivos alterados" solo por enlaces/fechas/GID es
         # benigno: mostrarlo como alterado confunde y dispara remediaciones.
         visibles=$(printf '%s\n' "$normal" | awk '
-            function es_benigno(l, f) {
+            function es_benigno(l,    rest, b, f) {
                 if (l ~ /la ruta del enlace simb/ || l ~ /la fecha de modificaci/ || \
                     l ~ /identificador de grupo -GID-/ || l ~ /los permisos no concuerdan/ || \
                     l ~ /el tama/ || l ~ /the symbolic link path does not match/ || \
                     l ~ /modification time does not match/ || l ~ /GID mismatch/ || \
                     l ~ /permission mismatch/ || l ~ /size does not match/)
                     return 1
-                if (match(l, /^(advertencia|warning): [^:]+: ([^ ]+) /, m)) {
-                    f = m[2]
-                    if (f ~ /\/plugins\.dat$/ || f ~ /\/ld\.so\.cache$/ || f ~ /\/mime\.cache$/ || \
-                        f ~ /\/icon-theme\.cache$/ || f ~ /\/gschema\.compiled$/ || f ~ /\/fonts\.cache-/ || \
-                        f ~ /^\/var\/cache\// || f ~ /\/\.cache\//)
-                        return 1
-                }
+                rest = l
+                sub(/^(advertencia|warning): [^:]+: /, "", rest)
+                split(rest, b, " ")
+                f = b[1]
+                if (f ~ /\/plugins\.dat$/ || f ~ /\/ld\.so\.cache$/ || f ~ /\/mime\.cache$/ || \
+                    f ~ /\/icon-theme\.cache$/ || f ~ /\/gschema\.compiled$/ || f ~ /\/fonts\.cache-/ || \
+                    f ~ /^\/var\/cache\// || f ~ /\/\.cache\//)
+                    return 1
                 return 0
             }
             /^(advertencia|warning):/ {
@@ -808,7 +809,7 @@ reparar_gestor() {
     echo -e " ${GRIS_CLARO}Las verificaciones (solo lectura) se ejecutan directamente; las reparaciones piden 's'.${RESET}"
     [ "$gestor" = "rpm-ostree" ] && nota "rpm-ostree es transaccional: no hay lock ni reparación dpkg/rpm."
 
-    local seg label cmd desc
+    local seg label cmd desc hay_incidencias=0
     while IFS='|' read -r seg label cmd desc; do
         [ -n "$cmd" ] || continue
         echo ""
@@ -819,16 +820,29 @@ reparar_gestor() {
         # Las reparaciones sí requieren confirmación explícita.
         if es_verificador "$cmd"; then
             nota "Verificación de solo lectura: se ejecuta directamente."
-        elif ! confirmar "¿Ejecutar este paso?" N; then
-            registrar_log "$LOG_INFO" "Paso omitido: $label ($gestor)."
-            continue
+        else
+            if [ "$hay_incidencias" -eq 0 ]; then
+                nota "Las verificaciones previas no han detectado incidencias; este paso suele no ser necesario."
+                nota "Puedes omitirlo con N, o ejecutarlo igualmente por precaución."
+            fi
+            if ! confirmar "¿Ejecutar este paso?" N; then
+                registrar_log "$LOG_INFO" "Paso omitido: $label ($gestor)."
+                continue
+            fi
         fi
         ejecutar_paso "$seg" "$label" "$cmd" "$gestor"
-        if [ "$PASO_RC" -ne 0 ] && es_verificador "$cmd" && [ "$PASO_ACCIONABLE" -eq 1 ]; then
-            ofrecer_remediacion "$gestor" "$PASO_SALIDA"
-        elif [ "$PASO_RC" -ne 0 ] && es_verificador "$cmd" && [ "$PASO_ACCIONABLE" -eq 0 ]; then
-            indicaciones_avisos_benignos "$PASO_SALIDA"
-            [ "$gestor" = pacman ] && ofrecer_correccion_avisos_pacman "$PASO_SALIDA"
+        if es_verificador "$cmd"; then
+            if [ "$PASO_ACCIONABLE" -eq 1 ] || [ "$PASO_RC" -gt 1 ]; then
+                hay_incidencias=1
+            fi
+            if [ "$PASO_RC" -ne 0 ] && [ "$PASO_ACCIONABLE" -eq 1 ]; then
+                ofrecer_remediacion "$gestor" "$PASO_SALIDA"
+            elif [ "$PASO_RC" -ne 0 ] && [ "$PASO_ACCIONABLE" -eq 0 ]; then
+                indicaciones_avisos_benignos "$PASO_SALIDA"
+                [ "$gestor" = pacman ] && ofrecer_correccion_avisos_pacman "$PASO_SALIDA"
+            fi
+        elif [ "$PASO_RC" -ne 0 ]; then
+            hay_incidencias=1
         fi
     done < <(reparaciones_de "$gestor")
 

@@ -4,7 +4,7 @@
 <img width="500" height="300" alt="STK Banner" src="https://github.com/DanSanMar/STK/blob/main/img/Pasted%20Image.png" />
 
 <!-- ETIQUETAS ESENCIALES -->
-![Version](https://img.shields.io/badge/versión-7.1.18-blue?style=flat-square&logo=github)
+![Version](https://img.shields.io/badge/versión-7.1.19-blue?style=flat-square&logo=github)
 ![Estado](https://img.shields.io/badge/estado-En%20Desarrollo-yellow?style=flat-square&logo=github)
 ![Linux](https://img.shields.io/badge/plataforma-Linux-success?style=flat-square&logo=linux)
 ![Bash](https://img.shields.io/badge/bash-4.0+-brightgreen?style=flat-square&logo=gnu-bash)
@@ -13,7 +13,7 @@
 ![GitHub stars](https://img.shields.io/github/stars/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 ![GitHub last commit](https://img.shields.io/github/last-commit/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 
-# 🛠️ STK - System Tool Kit (v7.1.18)
+# 🛠️ STK - System Tool Kit (v7.1.19)
 
 </div>
 
@@ -198,7 +198,11 @@ Si ya has clonado STK, ejecuta `sudo ./stk2.sh` y elige `s` cuando falten herram
 
 ## 📝 Registro de Cambios
 
-### 📝 v7.1.18 (Actual)
+### 📝 v7.1.19 (Actual)
+* **Compatibilidad awk (Debian/mawk):** El filtro de avisos usaba `match()` con 3 argumentos (gawk), lo que provocaba errores de sintaxis en Debian donde `awk` suele ser `mawk`. Se reescribió a awk compatible POSIX/mawk.
+* **Pasos de reparación innecesarios:** Cuando las verificaciones previas no detectan incidencias, REPAIR4ME avisa antes de los pasos de reparación (p. ej. `dpkg --configure -a`, `apt-get -f install`) que normalmente no son necesarios, dejando claro que se pueden omitir con `N` o ejecutar por precaución.
+
+### 📝 v7.1.18
 * **Descripciones de pasos en REPAIR4ME:** Cada verificación/reparación muestra ahora una breve explicación de qué hace y qué significa un resultado normal (dpkg --audit, dpkg -V, apt-get -f install, rpm --rebuilddb, etc.), para que el flujo sea comprensible en Debian/Ubuntu y otras distros.
 * **Informes de reparación dentro de STK:** Nuevo apartado en Información → «Informes de reparación (REPAIR4ME)». Muestra las últimas entradas `[REPAIR4ME]/[UNLOCK4ME]` de la bitácora y permite abrir informes guardados en `/var/log/repair4me/` con FZF, sin salir del programa. La ruta también aparece en «Ruta de bitácora».
 
