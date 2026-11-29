@@ -422,6 +422,19 @@ stk_actualizar() {
 
     local LOG_TEMP_ACT
     LOG_TEMP_ACT=$(mktemp "${TMPDIR:-/tmp}/stk-act.XXXXXX" 2>/dev/null) || LOG_TEMP_ACT="${TMPDIR:-/tmp}/stk-act.$$"
+    local mostrar_salida="${STK_ACTUALIZAR_MOSTRAR_SALIDA:-true}"
+    act_log_reset() { : > "$LOG_TEMP_ACT"; }
+    act_out() {
+        if [ "$mostrar_salida" = true ]; then tee -a "$LOG_TEMP_ACT"
+        else cat >> "$LOG_TEMP_ACT"
+        fi
+    }
+    act_cmd() {
+        local desc="$1"; shift
+        pintar "$AZUL_BRILLANTE" "   ➤ $desc"
+        printf '   %sComando:%s %s\n' "${GRIS_CLARO:-}" "${RESET:-}" "$*"
+        registrar_log "$LOG_INFO" "[AUTO] CMD: $*"
+    }
     local -a TMO_UP=() TMO_UPG=() TMO_DPKG=() TMO_EXTRA=()
     stk_timeout_fase TMO_UP "$AUTO_TIMEOUT_UPDATE"
     stk_timeout_fase TMO_UPG "$AUTO_TIMEOUT_UPGRADE"
@@ -440,9 +453,11 @@ stk_actualizar() {
     local inicio fin rc=0
 
     if [ "${IMMUTABLE:-false}" = true ]; then
+        act_log_reset
         inicio=$(date +%s)
+        act_cmd "rpm-ostree upgrade" "${TMO_UPG[@]}" rpm-ostree upgrade
         stk_latido_iniciar "rpm-ostree upgrade"
-        "${TMO_UPG[@]}" rpm-ostree upgrade </dev/null 9>&- 2>&1 | tee "$LOG_TEMP_ACT"
+        "${TMO_UPG[@]}" rpm-ostree upgrade </dev/null 9>&- 2>&1 | act_out
         rc=${PIPESTATUS[0]}
         stk_latido_detener
         fin=$(date +%s)
@@ -459,21 +474,24 @@ stk_actualizar() {
                     -o 'Dpkg::Options::=--force-confdef'
                     -o 'Dpkg::Options::=--force-confold'
                 )
+                act_log_reset
                 if ! stk_gestor_esperar 30; then
                     echo "WARNING: gestor de paquetes ocupado; se omite la actualización." >> "$LOG_TEMP_ACT"
                     rc=1
                 else
                     inicio=$(date +%s)
+                    act_cmd "apt update" "${TMO_UP[@]}" apt-get update -y "${APT_OPTS[@]}"
                     stk_latido_iniciar "apt update"
-                    "${TMO_UP[@]}" apt-get update -y "${APT_OPTS[@]}" </dev/null 9>&- 2>&1 | tee "$LOG_TEMP_ACT"
+                    "${TMO_UP[@]}" apt-get update -y "${APT_OPTS[@]}" </dev/null 9>&- 2>&1 | act_out
                     rc=${PIPESTATUS[0]}
                     stk_latido_detener
                     fin=$(date +%s)
                     stk_fase_log "$PERFIL" "apt-update" "$inicio" "$fin" "$rc"
                     if [ "$rc" -eq 0 ]; then
                         inicio=$(date +%s)
+                        act_cmd "apt $metodo" "${TMO_UPG[@]}" apt-get "$metodo" -y "${APT_OPTS[@]}"
                         stk_latido_iniciar "apt $metodo"
-                        "${TMO_UPG[@]}" apt-get "$metodo" -y "${APT_OPTS[@]}" </dev/null 9>&- 2>&1 | tee -a "$LOG_TEMP_ACT"
+                        "${TMO_UPG[@]}" apt-get "$metodo" -y "${APT_OPTS[@]}" </dev/null 9>&- 2>&1 | act_out
                         rc=${PIPESTATUS[0]}
                         stk_latido_detener
                         fin=$(date +%s)
@@ -487,9 +505,11 @@ stk_actualizar() {
                 ESTADO_ACT=$rc
                 ;;
             pacman)
+                act_log_reset
                 inicio=$(date +%s)
+                act_cmd "pacman -Syu" "${TMO_UPG[@]}" pacman -Syu --noconfirm --color never --noprogressbar
                 stk_latido_iniciar "pacman -Syu"
-                "${TMO_UPG[@]}" pacman -Syu --noconfirm --color never --noprogressbar </dev/null 9>&- 2>&1 | tee "$LOG_TEMP_ACT"
+                "${TMO_UPG[@]}" pacman -Syu --noconfirm --color never --noprogressbar </dev/null 9>&- 2>&1 | act_out
                 rc=${PIPESTATUS[0]}
                 stk_latido_detener
                 fin=$(date +%s)
@@ -504,9 +524,11 @@ stk_actualizar() {
                 fi
                 ;;
             dnf)
+                act_log_reset
                 inicio=$(date +%s)
+                act_cmd "dnf upgrade" "${TMO_UPG[@]}" dnf upgrade --refresh -y --color=never
                 stk_latido_iniciar "dnf upgrade"
-                "${TMO_UPG[@]}" dnf upgrade --refresh -y --color=never </dev/null 9>&- 2>&1 | tee "$LOG_TEMP_ACT"
+                "${TMO_UPG[@]}" dnf upgrade --refresh -y --color=never </dev/null 9>&- 2>&1 | act_out
                 rc=${PIPESTATUS[0]}
                 stk_latido_detener
                 fin=$(date +%s)
@@ -516,9 +538,11 @@ stk_actualizar() {
                     mapfile -t PKGS_ACTUALIZADOS < <(awk '/^Upgraded:/{f=1; next} /^$/{f=0} f{print $1}' "$LOG_TEMP_ACT")
                 ;;
             zypper)
+                act_log_reset
                 inicio=$(date +%s)
+                act_cmd "zypper refresh" "${TMO_UP[@]}" zypper refresh
                 stk_latido_iniciar "zypper refresh"
-                "${TMO_UP[@]}" zypper refresh </dev/null 9>&- 2>&1 | tee "$LOG_TEMP_ACT"
+                "${TMO_UP[@]}" zypper refresh </dev/null 9>&- 2>&1 | act_out
                 rc=${PIPESTATUS[0]}
                 stk_latido_detener
                 fin=$(date +%s)
@@ -526,8 +550,9 @@ stk_actualizar() {
                 ESTADO_ACT=$rc
                 if [ "$rc" -eq 0 ]; then
                     inicio=$(date +%s)
+                    act_cmd "zypper update" "${TMO_UPG[@]}" zypper --non-interactive update
                     stk_latido_iniciar "zypper update"
-                    "${TMO_UPG[@]}" zypper --non-interactive update </dev/null 9>&- 2>&1 | tee -a "$LOG_TEMP_ACT"
+                    "${TMO_UPG[@]}" zypper --non-interactive update </dev/null 9>&- 2>&1 | act_out
                     rc=${PIPESTATUS[0]}
                     stk_latido_detener
                     fin=$(date +%s)
@@ -536,9 +561,11 @@ stk_actualizar() {
                 fi
                 ;;
             apk)
+                act_log_reset
                 inicio=$(date +%s)
+                act_cmd "apk update" "${TMO_UP[@]}" apk update
                 stk_latido_iniciar "apk update"
-                "${TMO_UP[@]}" apk update </dev/null 9>&- 2>&1 | tee "$LOG_TEMP_ACT"
+                "${TMO_UP[@]}" apk update </dev/null 9>&- 2>&1 | act_out
                 rc=${PIPESTATUS[0]}
                 stk_latido_detener
                 fin=$(date +%s)
@@ -546,8 +573,9 @@ stk_actualizar() {
                 ESTADO_ACT=$rc
                 if [ "$rc" -eq 0 ]; then
                     inicio=$(date +%s)
+                    act_cmd "apk upgrade" "${TMO_UPG[@]}" apk upgrade
                     stk_latido_iniciar "apk upgrade"
-                    "${TMO_UPG[@]}" apk upgrade </dev/null 9>&- 2>&1 | tee -a "$LOG_TEMP_ACT"
+                    "${TMO_UPG[@]}" apk upgrade </dev/null 9>&- 2>&1 | act_out
                     rc=${PIPESTATUS[0]}
                     stk_latido_detener
                     fin=$(date +%s)
@@ -571,8 +599,13 @@ stk_actualizar() {
         local LOG_FLATPAK
         LOG_FLATPAK=$(mktemp "${TMPDIR:-/tmp}/stk-flatpak.XXXXXX" 2>/dev/null) || LOG_FLATPAK="${TMPDIR:-/tmp}/stk-flatpak.$$"
         inicio=$(date +%s)
+        act_cmd "flatpak update" "${TMO_EXTRA[@]}" flatpak update -y
         stk_latido_iniciar "flatpak update"
-        "${TMO_EXTRA[@]}" flatpak update -y </dev/null 9>&- 2>&1 | tee "$LOG_FLATPAK"
+        if [ "$mostrar_salida" = true ]; then
+            "${TMO_EXTRA[@]}" flatpak update -y </dev/null 9>&- 2>&1 | tee "$LOG_FLATPAK"
+        else
+            "${TMO_EXTRA[@]}" flatpak update -y </dev/null 9>&- 2>&1 > "$LOG_FLATPAK"
+        fi
         rc=${PIPESTATUS[0]}
         stk_latido_detener
         fin=$(date +%s)
@@ -600,8 +633,13 @@ stk_actualizar() {
             local LOG_SNAP_LIST LOG_SNAP pendiente=false
             LOG_SNAP_LIST=$(mktemp "${TMPDIR:-/tmp}/stk-snap-list.XXXXXX" 2>/dev/null) || LOG_SNAP_LIST="${TMPDIR:-/tmp}/stk-snap-list.$$"
             inicio=$(date +%s)
+            act_cmd "snap refresh --list" "${TMO_EXTRA[@]}" snap refresh --list
             stk_latido_iniciar "snap refresh --list"
-            "${TMO_EXTRA[@]}" snap refresh --list </dev/null 9>&- 2>&1 | tee "$LOG_SNAP_LIST"
+            if [ "$mostrar_salida" = true ]; then
+                "${TMO_EXTRA[@]}" snap refresh --list </dev/null 9>&- 2>&1 | tee "$LOG_SNAP_LIST"
+            else
+                "${TMO_EXTRA[@]}" snap refresh --list </dev/null 9>&- 2>&1 > "$LOG_SNAP_LIST"
+            fi
             rc=${PIPESTATUS[0]}
             stk_latido_detener
             fin=$(date +%s)
@@ -617,8 +655,13 @@ stk_actualizar() {
             else
                 LOG_SNAP=$(mktemp "${TMPDIR:-/tmp}/stk-snap.XXXXXX" 2>/dev/null) || LOG_SNAP="${TMPDIR:-/tmp}/stk-snap.$$"
                 inicio=$(date +%s)
+                act_cmd "snap refresh" "${TMO_EXTRA[@]}" snap refresh
                 stk_latido_iniciar "snap refresh"
-                "${TMO_EXTRA[@]}" snap refresh </dev/null 9>&- 2>&1 | tee "$LOG_SNAP"
+                if [ "$mostrar_salida" = true ]; then
+                    "${TMO_EXTRA[@]}" snap refresh </dev/null 9>&- 2>&1 | tee "$LOG_SNAP"
+                else
+                    "${TMO_EXTRA[@]}" snap refresh </dev/null 9>&- 2>&1 > "$LOG_SNAP"
+                fi
                 rc=${PIPESTATUS[0]}
                 stk_latido_detener
                 fin=$(date +%s)
@@ -669,6 +712,8 @@ stk_actualizar() {
         registrar_log "$LOG_ERR" "[AUTO] ACTUALIZACIÓN: $RES_ACTUALIZACION (código $ESTADO_ACT)"
     fi
 
+    ACT_LOG_DETALLE="${TMPDIR:-/tmp}/stk-actualizacion-detalle.log"
+    cp -f "$LOG_TEMP_ACT" "$ACT_LOG_DETALLE" 2>/dev/null || ACT_LOG_DETALLE=""
     rm -f "$LOG_TEMP_ACT"
     return "$ESTADO_ACT"
 }

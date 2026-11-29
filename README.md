@@ -4,7 +4,7 @@
 <img width="500" height="300" alt="STK Banner" src="https://github.com/DanSanMar/STK/blob/main/img/Pasted%20Image.png" />
 
 <!-- ETIQUETAS ESENCIALES -->
-![Version](https://img.shields.io/badge/versión-7.1.19-blue?style=flat-square&logo=github)
+![Version](https://img.shields.io/badge/versión-7.1.20-blue?style=flat-square&logo=github)
 ![Estado](https://img.shields.io/badge/estado-En%20Desarrollo-yellow?style=flat-square&logo=github)
 ![Linux](https://img.shields.io/badge/plataforma-Linux-success?style=flat-square&logo=linux)
 ![Bash](https://img.shields.io/badge/bash-4.0+-brightgreen?style=flat-square&logo=gnu-bash)
@@ -13,7 +13,7 @@
 ![GitHub stars](https://img.shields.io/github/stars/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 ![GitHub last commit](https://img.shields.io/github/last-commit/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 
-# 🛠️ STK - System Tool Kit (v7.1.19)
+# 🛠️ STK - System Tool Kit (v7.1.20)
 
 </div>
 
@@ -198,7 +198,12 @@ Si ya has clonado STK, ejecuta `sudo ./stk2.sh` y elige `s` cuando falten herram
 
 ## 📝 Registro de Cambios
 
-### 📝 v7.1.19 (Actual)
+### 📝 v7.1.20 (Actual)
+* **Modo auto más claro:** Antes de cada fase de actualización muestra el comando exacto que se va a ejecutar (`apt-get update`, `apt-get upgrade`, `pacman -Syu`, `flatpak update`, etc.).
+* **Sin volcado masivo:** En modo auto la salida detallada de los gestores se guarda en un log de sesión (`/tmp/stk-actualizacion-detalle.log`) en lugar de inundar la pantalla; se mantienen los latidos de progreso y el resumen. Al final del informe se ofrece «Presione Enter para ver el detalle completo de la actualización».
+* **Ruta de logs corregida:** El resumen final apunta a «Información → Historial de actualizaciones» (antes indicaba Mantenimiento).
+
+### 📝 v7.1.19
 * **Compatibilidad awk (Debian/mawk):** El filtro de avisos usaba `match()` con 3 argumentos (gawk), lo que provocaba errores de sintaxis en Debian donde `awk` suele ser `mawk`. Se reescribió a awk compatible POSIX/mawk.
 * **Pasos de reparación innecesarios:** Cuando las verificaciones previas no detectan incidencias, REPAIR4ME avisa antes de los pasos de reparación (p. ej. `dpkg --configure -a`, `apt-get -f install`) que normalmente no son necesarios, dejando claro que se pueden omitir con `N` o ejecutar por precaución.
 

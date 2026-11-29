@@ -1138,6 +1138,8 @@ modo_auto() {
     local -a FLATPAKS_ACT=() SNAPS_ACT=() TIEMPOS=()
     local -a PKGS_ACTUALIZADOS=()
     ACT_INCIDENCIAS=()
+    ACT_FASES=()
+    ACT_LOG_DETALLE=""
     SEC_ALERTAS=()
     SVC_FAILED_ARR=()
     PRE_AVISOS=()
@@ -1183,7 +1185,7 @@ modo_auto() {
             RES_ACTUALIZACION="⏭ Omitida por el preflight (red/espacio/gestor)."
             pintar "$AMARILLO" "   └─ $RES_ACTUALIZACION"
         else
-            stk_actualizar
+            STK_ACTUALIZAR_MOSTRAR_SALIDA=false stk_actualizar
             local ESTADO_ACT=$?
 
             case "$ESTADO_ACT" in
@@ -1361,7 +1363,23 @@ modo_auto() {
     registrar_log "$LOG_INFO" "=== FIN DE MODO AUTO ==="
 
     echo -e "\n${AMARILLO}➤ Bitácora:${RESET} ${BLANCO}${LOG_FILE}${RESET}"
-    echo -e "${AMARILLO}➤ Logs de actualizaciones:${RESET} ${BLANCO}También en Menú Mantenimiento → Logs de actualizaciones${RESET}"
+    echo -e "${AMARILLO}➤ Historial de actualizaciones:${RESET} ${BLANCO}Información → Historial de actualizaciones${RESET}"
+    if [ -n "${ACT_LOG_DETALLE:-}" ] && [ -s "$ACT_LOG_DETALLE" ]; then
+        echo -e "${AMARILLO}➤ Detalle de esta actualización:${RESET} ${BLANCO}${ACT_LOG_DETALLE}${RESET}"
+    fi
+
+    if [ -n "${ACT_LOG_DETALLE:-}" ] && [ -s "$ACT_LOG_DETALLE" ]; then
+        echo ""
+        stk_volver_menu "Presione Enter para ver el detalle completo de la actualización..."
+        stk_limpiar
+        mostrar_logo
+        pintar "$CIAN" "--- DETALLE COMPLETO DE LA ACTUALIZACIÓN ---"
+        pintar "$AZUL" "Salida capturada de los comandos ejecutados en esta sesión."
+        echo -e "${AMARILLO}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${RESET}"
+        cat "$ACT_LOG_DETALLE"
+        echo -e "${AMARILLO}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${RESET}"
+    fi
+
     stk_lock_liberar
     declare -F stk_latido_detener >/dev/null 2>&1 && stk_latido_detener
     trap "stk_limpiar; trap salir SIGINT SIGTERM; return $rc" SIGINT
