@@ -1591,7 +1591,7 @@ Actualizar_sistema() {
         return 1
     fi
 
-    # Configuración por defecto (segura)
+    # Configuración por defecto (segura) + capacidades por gestor
     local perfil="personal"
     local metodo="upgrade"
     local dry_run="false"
@@ -1601,36 +1601,79 @@ Actualizar_sistema() {
     local do_cache="false"
     local reparar_dpkg="preguntar"
 
+    local gestor_ui="${Package:-desconocido}"
+    [ "${IMMUTABLE:-false}" = true ] && gestor_ui="rpm-ostree (inmutable)"
+    local cap_autoremove=false cap_cache=false cap_dpkg_repair=false cap_full_upgrade=false
+    if [ "${IMMUTABLE:-false}" = true ]; then
+        cap_autoremove=false; cap_cache=false; cap_dpkg_repair=false; cap_full_upgrade=false
+    else
+        case "${Package:-unknown}" in
+            apt)    cap_autoremove=true; cap_cache=true; cap_dpkg_repair=true; cap_full_upgrade=true ;;
+            dnf)    cap_autoremove=true; cap_cache=true ;;
+            pacman) cap_autoremove=true; cap_cache=true ;;
+            zypper) cap_cache=true ;;
+            apk)    cap_cache=true ;;
+        esac
+    fi
+
+    stk_manual_etiqueta_metodo() {
+        local m="$1" dr="$2" etiqueta
+        if [ "${IMMUTABLE:-false}" = true ]; then
+            etiqueta="rpm-ostree upgrade"
+        else
+            case "${Package:-unknown}" in
+                apt)
+                    [ "$m" = "full-upgrade" ] && etiqueta="APT full-upgrade (completa)" || etiqueta="APT upgrade (conservadora)"
+                    ;;
+                dnf)    etiqueta="DNF upgrade --refresh" ;;
+                pacman) etiqueta="Pacman -Syu" ;;
+                zypper) etiqueta="Zypper refresh + update" ;;
+                apk)    etiqueta="APK update + upgrade" ;;
+                *)      etiqueta="$m" ;;
+            esac
+        fi
+        [ "$dr" = true ] && etiqueta="$etiqueta (simulación)"
+        echo "$etiqueta"
+    }
+
     stk_manual_aplicar_perfil() {
         case "$1" in
             personal)
                 perfil="personal"; metodo="upgrade"; dry_run="false"
                 do_flatpak="true"; do_snap="true"; do_autoremove="false"
-                do_cache="false"; reparar_dpkg="preguntar"
+                do_cache="false"
+                reparar_dpkg="preguntar"
                 ;;
             servidor)
                 perfil="servidor"; metodo="upgrade"; dry_run="false"
                 do_flatpak="false"; do_snap="false"; do_autoremove="false"
-                do_cache="false"; reparar_dpkg="nunca"
+                do_cache="false"
+                reparar_dpkg="nunca"
                 ;;
             personalizado)
                 perfil="personalizado"
                 ;;
         esac
+        [ "$cap_dpkg_repair" = false ] && reparar_dpkg="nunca"
+        [ "$cap_autoremove" = false ] && do_autoremove="false"
+        [ "$cap_cache" = false ] && do_cache="false"
     }
 
     stk_manual_resumen() {
-        local etiqueta_metodo="$metodo"
-        [ "$metodo" = "full-upgrade" ] && etiqueta_metodo="full-upgrade/dist-upgrade"
-        [ "$dry_run" = true ] && etiqueta_metodo="$etiqueta_metodo (simulación)"
         echo -e "  ${AMARILLO}Perfil:${RESET}        ${BLANCO}${perfil}${RESET}"
-        echo -e "  ${AMARILLO}Estrategia:${RESET}    ${BLANCO}${etiqueta_metodo}${RESET}"
+        echo -e "  ${AMARILLO}Gestor:${RESET}        ${BLANCO}${gestor_ui}${RESET}"
+        echo -e "  ${AMARILLO}Estrategia:${RESET}    ${BLANCO}$(stk_manual_etiqueta_metodo "$metodo" "$dry_run")${RESET}"
         echo -e "  ${AMARILLO}Flatpak:${RESET}       ${BLANCO}${do_flatpak}${RESET}"
         echo -e "  ${AMARILLO}Snap:${RESET}          ${BLANCO}${do_snap}${RESET}"
-        echo -e "  ${AMARILLO}Autoremove:${RESET}    ${BLANCO}${do_autoremove}${RESET}"
-        echo -e "  ${AMARILLO}Limpiar caché:${RESET} ${BLANCO}${do_cache}${RESET}"
-        echo -e "  ${AMARILLO}Reparar dpkg:${RESET}  ${BLANCO}${reparar_dpkg}${RESET} (solo APT, ante error)"
-        echo -e "  ${AMARILLO}Gestor:${RESET}        ${BLANCO}${Package:-desconocido}${IMMUTABLE:+ (inmutable)}${RESET}"
+        if [ "$cap_autoremove" = true ]; then
+            echo -e "  ${AMARILLO}Autoremove:${RESET}    ${BLANCO}${do_autoremove}${RESET}"
+        fi
+        if [ "$cap_cache" = true ]; then
+            echo -e "  ${AMARILLO}Limpiar caché:${RESET} ${BLANCO}${do_cache}${RESET}"
+        fi
+        if [ "$cap_dpkg_repair" = true ]; then
+            echo -e "  ${AMARILLO}Reparar dpkg:${RESET}  ${BLANCO}${reparar_dpkg}${RESET} (solo APT, ante error)"
+        fi
     }
 
     stk_manual_toggle() {
@@ -1638,6 +1681,35 @@ Actualizar_sistema() {
             true) echo "false" ;;
             *)    echo "true" ;;
         esac
+    }
+
+    stk_manual_menu_opciones() {
+        local -n _opts="$1" _map="$2"
+        _opts=()
+        _map=()
+        local i=1
+        _opts+=("$i. 🔁 Estrategia: $(stk_manual_etiqueta_metodo "$metodo" "$dry_run")")
+        _map+=("estrategia"); ((i++))
+        _opts+=("$i. 📦 Flatpak: ${do_flatpak}")
+        _map+=("flatpak"); ((i++))
+        _opts+=("$i. 📦 Snap: ${do_snap}")
+        _map+=("snap"); ((i++))
+        if [ "$cap_autoremove" = true ]; then
+            _opts+=("$i. 🧹 Autoremove/huérfanos: ${do_autoremove}")
+            _map+=("autoremove"); ((i++))
+        fi
+        if [ "$cap_cache" = true ]; then
+            _opts+=("$i. 🗃️ Limpiar caché: ${do_cache}")
+            _map+=("cache"); ((i++))
+        fi
+        if [ "$cap_dpkg_repair" = true ]; then
+            _opts+=("$i. 🔧 Reparar dpkg (APT): ${reparar_dpkg}")
+            _map+=("dpkg"); ((i++))
+        fi
+        _opts+=("$i. ✅ $3")
+        _map+=("confirmar"); ((i++))
+        _opts+=("$i. ↩ $4")
+        _map+=("volver")
     }
 
     while true; do
@@ -1650,41 +1722,52 @@ Actualizar_sistema() {
         pintar "$CIAN" "Selecciona un perfil para gestionar actualizaciones con control profesional."
         echo ""
 
-        local preview_perfil='
-            sel="$1"
-            case "${sel%%.*}" in
+        local extra_personal="" extra_servidor="" extra_custom=""
+        [ "$cap_autoremove" = true ] && extra_personal+="  • Autoremove/huérfanos: no\n" && extra_servidor+="  • Autoremove/huérfanos: no\n" && extra_custom+="  • Autoremove y limpieza de caché\n"
+        [ "$cap_cache" = true ] && extra_personal+="  • Limpiar caché: no\n" && extra_servidor+="  • Limpiar caché: no\n"
+        [ "$cap_dpkg_repair" = true ] && extra_personal+="  • Reparación dpkg (APT): preguntar ante error\n" && extra_servidor+="  • Reparación dpkg (APT): nunca automática\n" && extra_custom+="  • Política de reparación dpkg (APT)\n"
+        local estrategia_txt="actualización estándar"
+        [ "$cap_full_upgrade" = true ] && estrategia_txt="upgrade / full-upgrade / simulación"
+        [ "$cap_full_upgrade" = false ] && estrategia_txt="actualización / simulación"
+
+        local preview_perfil
+        preview_perfil=$(cat <<PREVIEW
+            sel="\$1"
+            case "\${sel%%.*}" in
                 1)
                     printf "\033[1;36m👤 PERSONAL (RECOMENDADO)\033[0m\n\n"
                     printf "Equipo personal/escritorio. Seguro y práctico.\n\n"
                     printf "\033[33mIncluye:\033[0m\n"
-                    printf "  • Estrategia conservadora: upgrade\n"
+                    printf "  • Gestor: ${gestor_ui}\n"
+                    printf "  • Estrategia conservadora\n"
                     printf "  • Flatpak/Snap: habilitados si existen\n"
-                    printf "  • Autoremove: no\n  • Limpiar caché: no\n"
-                    printf "  • Reparación dpkg (APT): preguntar ante error\n"
+                    printf "%b" "${extra_personal}"
                     ;;
                 2)
                     printf "\033[1;36m🖥️ SERVIDOR\033[0m\n\n"
                     printf "Servidor o equipo de producción. Prioriza estabilidad.\n\n"
                     printf "\033[33mIncluye:\033[0m\n"
-                    printf "  • Estrategia conservadora: upgrade\n"
+                    printf "  • Gestor: ${gestor_ui}\n"
+                    printf "  • Estrategia conservadora\n"
                     printf "  • Flatpak/Snap: desactivados por defecto\n"
-                    printf "  • Autoremove: no\n  • Limpiar caché: no\n"
-                    printf "  • Reparación dpkg: nunca automática\n\n"
-                    printf "\033[32mRecomendación:\033[0m revisa con simulación antes de aplicar.\n"
+                    printf "%b" "${extra_servidor}"
+                    printf "\n\033[32mRecomendación:\033[0m revisa con simulación antes de aplicar.\n"
                     ;;
                 3)
                     printf "\033[1;36m⚙️ PERSONALIZADO\033[0m\n\n"
                     printf "Elige opciones profesionales manualmente.\n\n"
                     printf "\033[33mPuedes ajustar:\033[0m\n"
-                    printf "  • Estrategia: upgrade / full-upgrade / simulación\n"
+                    printf "  • Gestor detectado: ${gestor_ui}\n"
+                    printf "  • Estrategia: ${estrategia_txt}\n"
                     printf "  • Flatpak y Snap\n"
-                    printf "  • Autoremove y limpieza de caché\n"
-                    printf "  • Política de reparación dpkg (APT)\n"
+                    printf "%b" "${extra_custom}"
                     ;;
                 4)
                     printf "\033[1;36m↩ VOLVER\033[0m\n\nRegresa al menú anterior.\n"
                     ;;
-            esac'
+            esac
+PREVIEW
+)
 
         local accion_perfil
         accion_perfil=$(echo -e "1. 👤 Personal (recomendado)\n2. 🖥️ Servidor\n3. ⚙️ Personalizado\n4. ↩ Volver" | \
@@ -1712,34 +1795,39 @@ Actualizar_sistema() {
                 echo ""
                 stk_manual_resumen
                 echo ""
-                local opts_custom="1. 🔁 Estrategia: ${metodo}$([ "$dry_run" = true ] && echo ' + simulación')
-2. 📦 Flatpak: ${do_flatpak}
-3. 📦 Snap: ${do_snap}
-4. 🧹 Autoremove/huérfanos: ${do_autoremove}
-5. 🗃️ Limpiar caché: ${do_cache}
-6. 🔧 Reparar dpkg (APT): ${reparar_dpkg}
-7. ✅ Continuar con esta configuración
-8. ↩ Volver a perfiles"
+                local -a opts_custom=() map_custom=()
+                stk_manual_menu_opciones opts_custom map_custom "Continuar con esta configuración" "Volver a perfiles"
                 local accion_custom
-                accion_custom=$(echo -e "$opts_custom" | stk_fzf_menu "Seleccione" "OPCIONES PROFESIONALES")
-                if [[ $? -ne 0 || "$accion_custom" == *"Volver a perfiles"* ]]; then
+                accion_custom=$(printf '%s\n' "${opts_custom[@]}" | stk_fzf_menu "Seleccione" "OPCIONES PROFESIONALES")
+                if [[ $? -ne 0 ]]; then
                     break
                 fi
-                case ${accion_custom%%.*} in
-                    1)
+                local idx_custom="${accion_custom%%.*}"
+                [[ "$idx_custom" =~ ^[0-9]+$ ]] || continue
+                local key_custom="${map_custom[$((idx_custom-1))]:-}"
+                case "$key_custom" in
+                    estrategia)
                         local estrategia
-                        estrategia=$(echo -e "1. Conservadora (upgrade)\n2. Completa (full-upgrade/dist-upgrade)\n3. Simulación (dry-run)\n4. ↩ Volver" | stk_fzf_menu "Estrategia" "ESTRATEGIA DE ACTUALIZACIÓN")
-                        case ${estrategia%%.*} in
-                            1) metodo="upgrade"; dry_run="false" ;;
-                            2) metodo="full-upgrade"; dry_run="false" ;;
-                            3) dry_run="true" ;;
-                        esac
+                        if [ "$cap_full_upgrade" = true ]; then
+                            estrategia=$(echo -e "1. Conservadora (upgrade)\n2. Completa (full-upgrade)\n3. Simulación (dry-run)\n4. ↩ Volver" | stk_fzf_menu "Estrategia" "ESTRATEGIA DE ACTUALIZACIÓN")
+                            case ${estrategia%%.*} in
+                                1) metodo="upgrade"; dry_run="false" ;;
+                                2) metodo="full-upgrade"; dry_run="false" ;;
+                                3) dry_run="true" ;;
+                            esac
+                        else
+                            estrategia=$(echo -e "1. Actualización normal\n2. Simulación (dry-run)\n3. ↩ Volver" | stk_fzf_menu "Estrategia" "ESTRATEGIA DE ACTUALIZACIÓN")
+                            case ${estrategia%%.*} in
+                                1) metodo="upgrade"; dry_run="false" ;;
+                                2) dry_run="true" ;;
+                            esac
+                        fi
                         ;;
-                    2) do_flatpak=$(stk_manual_toggle "$do_flatpak") ;;
-                    3) do_snap=$(stk_manual_toggle "$do_snap") ;;
-                    4) do_autoremove=$(stk_manual_toggle "$do_autoremove") ;;
-                    5) do_cache=$(stk_manual_toggle "$do_cache") ;;
-                    6)
+                    flatpak) do_flatpak=$(stk_manual_toggle "$do_flatpak") ;;
+                    snap)    do_snap=$(stk_manual_toggle "$do_snap") ;;
+                    autoremove) do_autoremove=$(stk_manual_toggle "$do_autoremove") ;;
+                    cache)   do_cache=$(stk_manual_toggle "$do_cache") ;;
+                    dpkg)
                         local rep
                         rep=$(echo -e "1. Preguntar ante error\n2. Nunca\n3. Intentar automáticamente\n4. ↩ Volver" | stk_fzf_menu "Reparación" "REPARACIÓN DPKG (APT)")
                         case ${rep%%.*} in
@@ -1748,9 +1836,8 @@ Actualizar_sistema() {
                             3) reparar_dpkg="si" ;;
                         esac
                         ;;
-                    7)
-                        break 2
-                        ;;
+                    confirmar) break 2 ;;
+                    volver) break ;;
                 esac
             done
             continue
@@ -1787,32 +1874,37 @@ Actualizar_sistema() {
                     echo ""
                     stk_manual_resumen
                     echo ""
-                    local opts_adj="1. 🔁 Estrategia: ${metodo}$([ "$dry_run" = true ] && echo ' + simulación')
-2. 📦 Flatpak: ${do_flatpak}
-3. 📦 Snap: ${do_snap}
-4. 🧹 Autoremove/huérfanos: ${do_autoremove}
-5. 🗃️ Limpiar caché: ${do_cache}
-6. 🔧 Reparar dpkg (APT): ${reparar_dpkg}
-7. ✅ Ejecutar con esta configuración
-8. ↩ Volver"
+                    local -a opts_adj=() map_adj=()
+                    stk_manual_menu_opciones opts_adj map_adj "Ejecutar con esta configuración" "Volver"
                     local accion_adj
-                    accion_adj=$(echo -e "$opts_adj" | stk_fzf_menu "Seleccione" "AJUSTAR OPCIONES")
-                    if [[ $? -ne 0 || "$accion_adj" == *"Volver"* ]]; then break; fi
-                    case ${accion_adj%%.*} in
-                        1)
+                    accion_adj=$(printf '%s\n' "${opts_adj[@]}" | stk_fzf_menu "Seleccione" "AJUSTAR OPCIONES")
+                    if [[ $? -ne 0 ]]; then break; fi
+                    local idx_adj="${accion_adj%%.*}"
+                    [[ "$idx_adj" =~ ^[0-9]+$ ]] || continue
+                    local key_adj="${map_adj[$((idx_adj-1))]:-}"
+                    case "$key_adj" in
+                        estrategia)
                             local estrategia
-                            estrategia=$(echo -e "1. Conservadora (upgrade)\n2. Completa (full-upgrade/dist-upgrade)\n3. Simulación (dry-run)\n4. ↩ Volver" | stk_fzf_menu "Estrategia" "ESTRATEGIA DE ACTUALIZACIÓN")
-                            case ${estrategia%%.*} in
-                                1) metodo="upgrade"; dry_run="false" ;;
-                                2) metodo="full-upgrade"; dry_run="false" ;;
-                                3) dry_run="true" ;;
-                            esac
+                            if [ "$cap_full_upgrade" = true ]; then
+                                estrategia=$(echo -e "1. Conservadora (upgrade)\n2. Completa (full-upgrade)\n3. Simulación (dry-run)\n4. ↩ Volver" | stk_fzf_menu "Estrategia" "ESTRATEGIA DE ACTUALIZACIÓN")
+                                case ${estrategia%%.*} in
+                                    1) metodo="upgrade"; dry_run="false" ;;
+                                    2) metodo="full-upgrade"; dry_run="false" ;;
+                                    3) dry_run="true" ;;
+                                esac
+                            else
+                                estrategia=$(echo -e "1. Actualización normal\n2. Simulación (dry-run)\n3. ↩ Volver" | stk_fzf_menu "Estrategia" "ESTRATEGIA DE ACTUALIZACIÓN")
+                                case ${estrategia%%.*} in
+                                    1) metodo="upgrade"; dry_run="false" ;;
+                                    2) dry_run="true" ;;
+                                esac
+                            fi
                             ;;
-                        2) do_flatpak=$(stk_manual_toggle "$do_flatpak") ;;
-                        3) do_snap=$(stk_manual_toggle "$do_snap") ;;
-                        4) do_autoremove=$(stk_manual_toggle "$do_autoremove") ;;
-                        5) do_cache=$(stk_manual_toggle "$do_cache") ;;
-                        6)
+                        flatpak) do_flatpak=$(stk_manual_toggle "$do_flatpak") ;;
+                        snap)    do_snap=$(stk_manual_toggle "$do_snap") ;;
+                        autoremove) do_autoremove=$(stk_manual_toggle "$do_autoremove") ;;
+                        cache)   do_cache=$(stk_manual_toggle "$do_cache") ;;
+                        dpkg)
                             local rep
                             rep=$(echo -e "1. Preguntar ante error\n2. Nunca\n3. Intentar automáticamente\n4. ↩ Volver" | stk_fzf_menu "Reparación" "REPARACIÓN DPKG (APT)")
                             case ${rep%%.*} in
@@ -1821,7 +1913,8 @@ Actualizar_sistema() {
                                 3) reparar_dpkg="si" ;;
                             esac
                             ;;
-                        7) break 3 ;;
+                        confirmar) break 3 ;;
+                        volver) break ;;
                     esac
                 done
                 ;;

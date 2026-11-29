@@ -4,7 +4,7 @@
 <img width="500" height="300" alt="STK Banner" src="https://github.com/DanSanMar/STK/blob/main/img/Pasted%20Image.png" />
 
 <!-- ETIQUETAS ESENCIALES -->
-![Version](https://img.shields.io/badge/versión-7.1.0-blue?style=flat-square&logo=github)
+![Version](https://img.shields.io/badge/versión-7.1.1-blue?style=flat-square&logo=github)
 ![Estado](https://img.shields.io/badge/estado-En%20Desarrollo-yellow?style=flat-square&logo=github)
 ![Linux](https://img.shields.io/badge/plataforma-Linux-success?style=flat-square&logo=linux)
 ![Bash](https://img.shields.io/badge/bash-4.0+-brightgreen?style=flat-square&logo=gnu-bash)
@@ -13,7 +13,7 @@
 ![GitHub stars](https://img.shields.io/github/stars/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 ![GitHub last commit](https://img.shields.io/github/last-commit/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 
-# 🛠️ STK - System Tool Kit (v7.1.0)
+# 🛠️ STK - System Tool Kit (v7.1.1)
 
 </div>
 
@@ -190,7 +190,11 @@ Si ya has clonado STK, ejecuta `sudo ./stk2.sh` y elige `s` cuando falten herram
 
 ## 📝 Registro de Cambios
 
-### 📝 v7.1.0 (Actual)
+### 📝 v7.1.1 (Actual)
+* **Manual multi-distro real:** El menú de actualización manual adapta opciones al gestor detectado (APT, DNF, Pacman, Zypper, APK, rpm-ostree/inmutable). Oculta acciones no soportadas (p. ej. reparación dpkg solo en APT, autoremove/caché según gestor) y ajusta etiquetas de estrategia/simulación.
+* **UI coherente por gestor:** Resumen, previews y menús personalizados muestran solo opciones aplicables al sistema actual, evitando mezclas entre gestores.
+
+### 📝 v7.1.0
 * **Modo auto directo:** Se elimina el checklist interactivo. El modo auto ejecuta directamente un flujo seguro y práctico: actualización, limpieza segura, auditoría y revisión de servicios, con lock, preflight, snapshot y bitácora.
 * **Actualización manual profesional:** La selección se traslada a `Software y actualizaciones → Actualización manual profesional`. Incluye perfiles **Personal**, **Servidor** y **Personalizado**, con estrategia `upgrade`/`full-upgrade`/simulación, Flatpak/Snap, autoremove, limpieza de caché, política de reparación dpkg (APT) y revisión final de reinicio/servicios.
 * **Perfiles seguros por defecto:** El auto mantiene `upgrade` sin acciones destructivas; el manual requiere confirmación previa y respeta compatibilidad legacy para callers que no configuren el nuevo perfil manual.
