@@ -20,9 +20,14 @@ es_verificador 'pacman -Qkk' && v=si || v=no
 check "pacman -Qkk es verificador" "$v" "si"
 es_verificador 'rpm --rebuilddb' && v=si || v=no
 check "rpm --rebuilddb no es verificador" "$v" "no"
-paquetes=$(extraer_paquetes_pacman 'advertencia: electron43: x
-advertencia: electron43: y')
+paquetes=$(extraer_paquetes_pacman \
+    'advertencia: electron43: /usr/lib/electron43/electron (las sumas de verificación de SHA256 no concuerdan)
+advertencia: electron43: /usr/lib/electron43/icudtl.dat (No existe el fichero o el directorio)
+advertencia: java-runtime-common: /usr/lib/jvm/default (la ruta del enlace simbólico no concuerda)')
 check "extraer paquetes pacman sin duplicados" "$paquetes" "electron43"
+paquetes=$(extraer_paquetes_pacman \
+    'advertencia: java-runtime-common: /usr/lib/jvm/default (la ruta del enlace simbólico no concuerda)')
+check "avisos de enlaces no generan reinstalacion" "$paquetes" ""
 cmd=$(comando_remediacion pacman "electron43")
 check "remediacion pacman" "$cmd" "pacman -S --noconfirm electron43"
 cmd=$(comando_remediacion dnf "bash coreutils")

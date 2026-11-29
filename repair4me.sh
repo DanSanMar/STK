@@ -253,7 +253,14 @@ es_verificador() {
 extraer_paquetes_pacman() {
     local salida="$1" dir pkg
     {
-        printf '%s\n' "$salida" | sed -nE 's/^advertencia: ([^:]+):.*/\1/p'
+        # Solo incidencias de contenido/fichero: sumas, ficheros ausentes o
+        # errores. Los avisos de enlaces, GID, permisos o fecha son estado en
+        # caliente (p. ej. /usr/lib/jvm/default) y una reinstalación no los
+        # corrige; proponerla solo generaría un bucle.
+        printf '%s\n' "$salida" \
+            | grep -E 'sumas de verificación de SHA256 no concuerdan|No existe el fichero|no se pudo abrir|error:' \
+            | grep -oE 'advertencia: [^:]+:' \
+            | sed 's/^advertencia: //; s/:$//'
         while IFS= read -r dir; do
             [ -n "$dir" ] || continue
             while IFS= read -r pkg; do
@@ -291,7 +298,7 @@ extraer_paquetes_rpm() {
             [ -n "$pkg" ] || continue
             case "$pkg" in *"not owned by"*|*"no es propiedad"*) continue ;; esac
             printf '%s\n' "$pkg"
-        done < <(printf '%s\n' "$salida" | awk '{print $NF}' | sort -u | head -n 40)
+        done < <(printf '%s\n' "$salida" | awk 'substr($1,1,1)=="S" || $1 ~ /5/ || /missing/ {print $NF}' | sort -u | head -n 40)
     } | sort -u
 }
 
@@ -472,7 +479,14 @@ ofrecer_remediacion() {
     esac
     paquetes=$(printf '%s\n' "$paquetes" | sed '/^$/d' | sort -u | head -n 20 | tr '\n' ' ')
     paquetes=${paquetes% }
-    [ -n "$paquetes" ] || { nota "No se han podido identificar paquetes concretos; no se propone reinstalación automática."; return 0; }
+    if [ -z "$paquetes" ]; then
+        if printf '%s\n' "$salida" | grep -qiE 'advertencia|warning'; then
+            nota "Solo hay avisos de enlaces, permisos, GID o fechas: una reinstalación no los corregiría."
+        else
+            nota "No se han podido identificar paquetes concretos; no se propone reinstalación automática."
+        fi
+        return 0
+    fi
 
     cmd=$(comando_remediacion "$gestor" "$paquetes") || return 0
     echo ""
