@@ -4,7 +4,7 @@
 # ==============================================================================
 
 # Versión única del ecosistema STK. Cada módulo añade su sufijo al mostrarla.
-STK_VERSION="7.0.0"
+STK_VERSION="7.1.0"
 
 # Valores por defecto para módulos que no definen la paleta completa.
 NEGRITA="${NEGRITA:-\e[1m}"
@@ -124,7 +124,12 @@ logo_texto() {
     logo_barra
     echo -e " ${CIAN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${RESET}"
 
-    # En pantallas bajas se recorta la cabecera para no ocultar el menú.
+    # El dashboard se centraliza en stk_dashboard_lib.sh; aquí solo hay fallback.
+    if declare -F stk_dashboard_render >/dev/null 2>&1; then
+        stk_dashboard_render "$modo"
+        return 0
+    fi
+
     case "$modo" in
         compacto)
             declare -F dashboard_cacheado >/dev/null 2>&1 && dashboard_cacheado
@@ -138,9 +143,7 @@ logo_texto() {
     esac
 
     echo -e " ${AMARILLO}Host:${RESET} ${AZUL}${HOST_STK}${RESET}  ${AMARILLO}SO:${RESET} ${AZUL}${SO_STK}${RESET}  ${AMARILLO}Kernel:${RESET} ${AZUL}${KERNEL_STK}${RESET}"
-    if [ "$IMMUTABLE" = true ]; then
-        echo -e " ${AMARILLO}Entorno:${RESET} ${AZUL}Inmutable · rpm-ostree${RESET}"
-    fi
+    [ "${IMMUTABLE:-false}" = true ] && echo -e " ${AMARILLO}Entorno:${RESET} ${AZUL}Inmutable · rpm-ostree${RESET}"
     declare -F dashboard_cacheado >/dev/null 2>&1 && dashboard_cacheado
     return 0
 }
@@ -326,11 +329,11 @@ mostrar_ayuda() {
     echo -e "${AMARILLO}Opciones de línea de comandos:${RESET}"
     echo -e "  ${VERDE}-m, --monitor${RESET}          Abre el monitor de rendimiento del sistema."
     echo -e "  ${VERDE}-a, --audit${RESET}            Ejecuta la auditoría de seguridad del sistema."
-    echo -e "  ${VERDE}-u, --update${RESET}           Actualiza los paquetes del sistema y repositorios."
+    echo -e "  ${VERDE}-u, --update${RESET}           Abre el menú de actualización manual profesional."
     echo -e "  ${VERDE}-c, --clean${RESET}            Ejecuta la súper limpieza de espacio e imprevistos."
     echo -e "  ${VERDE}-l, --logs${RESET}             Muestra las últimas entradas de la bitácora STK."
     echo -e "  ${VERDE}-b, --backup${RESET}           Accede directamente al menú de copias de seguridad."
-    echo -e "  ${VERDE}-A, --auto${RESET}             Ejecuta el modo automático de mantenimiento integral."
+    echo -e "  ${VERDE}-A, --auto${RESET}             Ejecuta el modo automático directo y seguro (update, limpieza, auditoría, servicios)."
     echo -e "  ${VERDE}-D, --disk${RESET}             Abre el análisis y monitorización del disco (HARD4ME)."
     echo -e "  ${VERDE}-v, --version${RESET}          Muestra la versión del script y sale."
     echo -e "  ${VERDE}-h, --help, ayuda${RESET}      Muestra este mensaje de ayuda."

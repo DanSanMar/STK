@@ -178,16 +178,17 @@ menu_software() {
             sel="$1"
             case "${sel%%.*}" in
                 1)
-                    printf "\033[1;36m🔄 ACTUALIZACIÓN DEL SISTEMA (ASISTIDA)\033[0m\n\n"
-                    printf "Actualización interactiva: tú decides.\n\n"
-                    printf "\033[33mIncluye:\033[0m\n"
-                    printf "  • Repositorios y paquetes del sistema\n"
-                    printf "  • Flatpak y Snap si están instalados\n"
-                    printf "  • Preguntas/prompts de configuración visibles\n\n"
-                    printf "\033[33mProtecciones:\033[0m\n"
-                    printf "  • Timeouts de red/bloqueo APT\n"
-                    printf "  • Si falla APT, ofrece reparar con dpkg\n\n"
-                    printf "\033[32mUso:\033[0m Cuando quieres control total sobre la actualización.\n"
+                    printf "\033[1;36m🔄 ACTUALIZACIÓN MANUAL PROFESIONAL\033[0m\n\n"
+                    printf "Menú de actualización con perfiles y opciones profesionales.\n\n"
+                    printf "\033[33mPerfiles:\033[0m\n"
+                    printf "  • Personal: conservador y práctico\n"
+                    printf "  • Servidor: estabilidad y control\n"
+                    printf "  • Personalizado: tú eliges cada opción\n\n"
+                    printf "\033[33mOpciones:\033[0m\n"
+                    printf "  • Estrategia: upgrade / full-upgrade / simulación\n"
+                    printf "  • Flatpak, Snap, autoremove, caché\n"
+                    printf "  • Reparación dpkg y revisión final\n\n"
+                    printf "\033[32mUso:\033[0m Control profesional para equipo personal o servidor.\n"
                     ;;
                 2)
                     printf "\033[1;36m📦 GESTIONAR PROGRAMAS\033[0m\n\n"
@@ -203,7 +204,7 @@ menu_software() {
                     printf "Regresa al menú principal.\n"
                     ;;
             esac'
-        accion=$(echo -e "1. 🔄 Actualización del Sistema (Asistida)\n2. 📦 Gestionar programas\n3. ↩ Volver" | \
+        accion=$(echo -e "1. 🔄 Actualización manual profesional\n2. 📦 Gestionar programas\n3. ↩ Volver" | \
             stk_fzf preview "Seleccione" "SOFTWARE Y ACTUALIZACIONES" "$preview_soft")
         if [[ $? -ne 0 || "$accion" == *"Volver"* ]]; then break; fi
         case ${accion%%.*} in

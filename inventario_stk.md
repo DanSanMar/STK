@@ -1,10 +1,10 @@
 # INVENTARIO DE STK (estado actual)
 
-**Archivo principal:** `/home/arch/STK/stk.sh`
-**Versión:** `V="7.0.0"` · marcador visual del nuevo ciclo: `System Tool Kit` en el marco del menú
-**Fuente de verdad histórica:** `stk2.sh` (intacto, `sha256 0f58edd5f53835fb201f6b8fcbfb6c4c86b697bda3a030499beea65d70e285d7`)
-**Funciones totales:** 88 = 70 en `stk.sh` + 13 en `stk_ui_lib.sh` + 5 en `stk_menu_lib.sh`
-**Líneas:** `stk.sh` 3266 · `stk_ui_lib.sh` 184 · `stk_menu_lib.sh` 320
+**Archivo principal:** `stk.sh`
+**Versión:** `V="7.1.0"` · marcador visual del nuevo ciclo: `System Tool Kit` en el marco del menú
+**Fuente de verdad histórica:** `stk2.sh` (intacto, no se modifica)
+**Funciones top-level:** 80 = 57 en `stk.sh` + 18 en `stk_ui_lib.sh` + 5 en `stk_menu_lib.sh`
+**Líneas:** `stk.sh` 3292 · `stk_ui_lib.sh` 344 · `stk_menu_lib.sh` 335 · `stk_auto_lib.sh` 1328
 
 > Los números de línea son orientativos (corresponden al estado tras el commit `fd630e7`).
 
@@ -18,7 +18,7 @@
 | `stk_ui_lib.sh` | Capa de UI: colores, logo, selector `stk_fzf`, mensajes y pausas | No (se cargan desde `stk.sh`) |
 | `stk_menu_lib.sh` | Los cinco submenús, extraídos de `menu()` | No (ídem) |
 | `stk_header.sh` | Compatibilidad de terminal/TTY/fzf, `stk_limpiar`, `stk_fzf_ejecutar`, `stk_avisar`, `stk_diagnostico` | No |
-| `stk_auto_lib.sh` | Modo automático: lock, preflight, snapshot, actualización, limpieza, auditoría, servicios | No |
+| `stk_auto_lib.sh` | Modo automático y actualización manual: lock, preflight, snapshot, actualización (auto/manual configurable), limpieza, auditoría, servicios | No |
 | `verificar_stk.sh` | Comprobación estática sin root: sintaxis, paridad, bloques, estilo e integridad de `stk2.sh` | No |
 | `stk2.sh` | Versión original, **nunca se modifica** | Sí |
 | `stk_cron.sh`, `stop4me.sh`, `dash4me.sh` | Herramientas independientes (aún con estilo propio) | Según cada una |
@@ -65,10 +65,10 @@
   `get_package_name`, `crear_enlace_js`, `install_tools`, `mostrar_instrucciones`,
   `check_dependencies`, `comprobar_firewall`, `comprobar_salida_internet`,
   `actualizar_colores_logo`, `formato_bytes`, `tipo_interfaz`, `prioridad_interfaz`, `campo_red`.
-- **Bloque 4 (43):** `temperatura_maxima`, `carga_sistema`, `memoria_ram`, `uso_disco_raiz`,
+- **Bloque 4 (42):** `temperatura_maxima`, `carga_sistema`, `memoria_ram`, `uso_disco_raiz`,
   `reverse_shell_alerta`, `mostrar_dashboard_seguridad`, `_cache_vigente`, `_cache_guardar`,
   `_cache_seguridad_refrescar`, `dashboard_cacheado`, `stk_limpieza_manual_menu`,
-  `mostrar_info_red`, `wifi_detalle`, `mostrar_interfaz_red`, `auto_checklist`, `modo_auto`,
+  `mostrar_info_red`, `wifi_detalle`, `mostrar_interfaz_red`, `modo_auto`,
   `auditoria_seguridad`, `Actualizar_sistema`, `instalar_programa`, `desinstalar_programa`,
   `obtener_grupo_sudo`, `modificar_permisos_usuario`, `gestionar_usuarios`, `listar_usuarios`,
   `pedir_nombre`, `gestionar_servicios`, `menu_operaciones_servicio`, `init_copy4me_config`,
@@ -79,11 +79,9 @@
 - **Bloque 5 (8):** `salir`, `ejecutar_stop4me`, `ejecutar_proc4me`, `ejecutar_jobs4me`,
   `ejecutar_hard4me`, `ejecutar_install4me`, `ejecutar_localscan4me`, `menu`.
 
-### Funciones en `stk_ui_lib.sh` (13)
+### Funciones en `stk_ui_lib.sh` (18)
 
-`pintar`, `stk_mostrar_error`, `stk_mostrar_info`, `stk_mostrar_exito`, `stk_volver_menu`,
-`logo_barra`, `logo_texto`, `mostrar_logo`, `stk_fzf`, `fzf_estilo`, `stk_fzf_menu`,
-`mostrar_spinner`, `mostrar_ayuda`.
+Incluye helpers de UI, logo, selectores `fzf`, mensajes, spinner, diagnóstico visual y ayuda. Verificar con `grep -cE '^[a-zA-Z_][a-zA-Z0-9_]*\(\) \{' stk_ui_lib.sh`.
 
 ### Funciones en `stk_menu_lib.sh` (5)
 
@@ -150,7 +148,7 @@ termina antes de modificar el sistema).
 - `stop4me.sh` puede instalar UFW; en Fedora, `firewalld` puede entrar en conflicto.
 - `dash4me.sh` arranca el monitor al cargarse; no tiene flags ni modo de una pasada.
 - `stk.sh` hace `ping -c 1 8.8.8.8` al arrancar (puede añadir latencia sin Internet).
-- README: título y badge en `v7.0.0`; enlaza `DanSanMar/System-Tool-Kit` pero el remoto es `DanSanMar/STK`.
+- README: título y badge en `v7.1.0`; enlaza `DanSanMar/System-Tool-Kit` pero el remoto es `DanSanMar/STK`.
 
 ---
 

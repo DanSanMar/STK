@@ -56,7 +56,7 @@ if [ -r "$SCRIPT_DIR/stk_menu_lib.sh" ]; then
     source "$SCRIPT_DIR/stk_menu_lib.sh"
 fi
 
-V="${STK_VERSION:-7.0.0}"
+V="${STK_VERSION:?STK_VERSION no definida; carga stk_ui_lib.sh}"
 
 # Directorio temporal privado (700) para caché y sockets de esta ejecución.
 # stk_elegir_tmp prueba TMPDIR, XDG_RUNTIME_DIR, /run/user, /dev/shm y /tmp.
@@ -120,62 +120,13 @@ stk_caps_init
 # Globales: minimizar dependencia implícita; en fronteras usar ${VAR:-default}.
 # ------------------------------------------------------------------------------
 
-_metrica_color() {
-    local valor="$1" sufijo="$2" aviso="$3" critico="$4"
-    local color icono
-
-    if [[ ! "$valor" =~ ^[0-9]+$ ]]; then
-        printf '%sN/D%s' "${AZUL}" "${RESET}"
-        return
-    fi
-
-    if [ "$valor" -gt "$critico" ]; then
-        color="${ROJO_BRILLANTE}"
-        icono="${ROJO_BRILLANTE}⚠${RESET}"
-    elif [ "$valor" -gt "$aviso" ]; then
-        color="${AMARILLO_BRILLANTE}"
-        icono="${AMARILLO_BRILLANTE}⚠${RESET}"
-    else
-        color="${VERDE_BRILLANTE}"
-        icono="${VERDE_BRILLANTE}${RESET}"
-    fi
-
-    printf '%s%s%s %s' "$color" "$valor" "$sufijo" "$icono"
-}
-
-uptime_legible() {
-    local seg
-    read -r seg _ < /proc/uptime 2>/dev/null
-    [[ "$seg" =~ ^[0-9]+ ]] || { echo "N/D"; return; }
-    seg=${seg%.*}
-    local d=$((seg / 86400)) h=$(((seg % 86400) / 3600)) m=$(((seg % 3600) / 60))
-    if [ "$d" -gt 0 ]; then
-        echo "${d}d ${h}h"
-    elif [ "$h" -gt 0 ]; then
-        echo "${h}h ${m}m"
-    else
-        echo "${m}m"
-    fi
-}
-
-mostrar_dashboard_rapido() {
-    local carga ram_txt ram_pct disco temp
-
-    carga=$(carga_sistema)
-    ram_txt=$(memoria_ram)
-    disco=$(uso_disco_raiz)
-    temp=$(temperatura_maxima)
-
-    # memoria_ram devuelve "X.Y/Z.Y GB (P%)"; nos quedamos con el porcentaje.
-    ram_pct=$(printf '%s' "$ram_txt" | sed -n 's/.*(\([0-9][0-9]*\)%).*/\1/p')
-    [[ "$ram_pct" =~ ^[0-9]+$ ]] || ram_pct="N/D"
-
-    # Umbrales tipo dash4me:
-    #   CPU/disco: verde <=60, naranja 61-85, rojo >85
-    #   RAM:       verde <=65, naranja 66-85, rojo >85
-    #   Temp:      verde <=75, naranja 76-85, rojo >85
-    echo -e " ${AMARILLO}Carga:${RESET} $(_metrica_color "$carga" '%' 60 85)   ${AMARILLO}RAM:${RESET} $(_metrica_color "$ram_pct" '%' 65 85)   ${AMARILLO}Disco:${RESET} $(_metrica_color "$disco" '%' 60 85)   ${AMARILLO}Temp:${RESET} $(_metrica_color "$temp" '°C' 75 85)"
-}
+# Dashboard del menú principal (métricas, estado, caché y render).
+# shellcheck source=stk_dashboard_lib.sh
+if [ -r "$SCRIPT_DIR/stk_dashboard_lib.sh" ]; then
+    source "$SCRIPT_DIR/stk_dashboard_lib.sh"
+else
+    echo "⚠️  No se encuentra stk_dashboard_lib.sh; el dashboard del menú no estará disponible." >&2
+fi
 
 # ==============================================================================
 # 3. CAPA DE UTILIDADES (CORE)
@@ -817,12 +768,6 @@ memoria_ram() {
     printf '%d.%d/%d.%d GB (%d%%)' "$u_ent" "$u_dec" "$t_ent" "$t_dec" "$pct"
 }
 
-uso_disco_raiz() {
-    local uso
-    uso=$(df -P / 2>/dev/null | awk 'NR == 2 {gsub(/%/, "", $5); print $5}')
-    [[ "$uso" =~ ^[0-9]+$ ]] && echo "$uso" || echo "N/D"
-}
-
 reverse_shell_alerta() {
     # Busca intérpretes con sockets establecidos: patrón típico de reverse shell.
     local procesos total
@@ -843,123 +788,6 @@ reverse_shell_alerta() {
     else
         echo "ok"
     fi
-}
-
-mostrar_dashboard_seguridad() {
-    local ok="${VERDE_BRILLANTE}" bad="${ROJO_BRILLANTE}" nd="${AZUL}"
-    local fallos fw ssh red
-
-    # Servicios fallidos: solo ✔ en verde si están todos bien, ⚠ en rojo si no.
-    if command -v systemctl &>/dev/null; then
-        local salida_fallos n_fallos
-        if salida_fallos=$(systemctl list-units --state=failed --no-legend --plain 2>/dev/null); then
-            n_fallos=$(printf '%s\n' "$salida_fallos" | awk 'NF {n++} END {print n+0}')
-            if [ "$n_fallos" -eq 0 ]; then
-                fallos="${ok}ok${RESET}"
-            else
-                fallos="${bad}⚠ ${n_fallos} fallidos${RESET}"
-            fi
-        else
-            fallos="${nd}N/D${RESET}"
-        fi
-    else
-        fallos="${nd}N/D${RESET}"
-    fi
-
-    # Firewall: UFW, firewalld, nftables o iptables
-    if comprobar_firewall; then
-        fw="${ok}ok${RESET}"
-    elif command -v ufw &>/dev/null || command -v firewall-cmd &>/dev/null \
-        || command -v nft &>/dev/null || command -v iptables &>/dev/null; then
-        fw="${bad}⚠${RESET}"
-    else
-        fw="${nd}N/D${RESET}"
-    fi
-
-    # SSH
-    local ssh_activo=false
-    if command -v systemctl &>/dev/null; then
-        systemctl is-active --quiet ssh 2>/dev/null && ssh_activo=true
-        systemctl is-active --quiet sshd 2>/dev/null && ssh_activo=true
-    fi
-    [ "$ssh_activo" = false ] && pgrep -x sshd >/dev/null 2>&1 && ssh_activo=true
-    if [ "$ssh_activo" = true ]; then
-        ssh="${ok}ok${RESET}"
-    else
-        ssh="${bad}⚠${RESET}"
-    fi
-
-    # Conexión: ruta por defecto + salida a Internet (misma comprobación que el menú de red)
-    local hay_ruta=false
-    if command -v ip &>/dev/null; then
-        ip route 2>/dev/null | grep -q '^default' && hay_ruta=true
-    elif command -v route &>/dev/null; then
-        route -n 2>/dev/null | grep -q '^0\.0\.0\.0' && hay_ruta=true
-    else
-        hay_ruta=true
-    fi
-
-    if [ "$hay_ruta" = true ] && comprobar_salida_internet; then
-        red="${ok}ok${RESET}"
-    else
-        red="${bad}⚠ sin red${RESET}"
-    fi
-
-    echo -e " ${AMARILLO}Servicios:${RESET} ${fallos}  ${AMARILLO}Firewall:${RESET} ${fw}  ${AMARILLO}SSH:${RESET} ${ssh}  ${AMARILLO}Red:${RESET} ${red}"
-}
-
-_cache_vigente() {
-    local cache="$1" stamp="$2" ttl="$3"
-    local ahora mtime=0
-    ahora=$(date +%s 2>/dev/null)
-    [[ "$ahora" =~ ^[0-9]+$ ]] || return 1
-    [ -f "$stamp" ] && read -r mtime < "$stamp" 2>/dev/null
-    [[ "$mtime" =~ ^[0-9]+$ ]] || mtime=0
-    [ -f "$cache" ] && [ $((ahora - mtime)) -lt "$ttl" ]
-}
-
-_cache_guardar() {
-    local cache="$1" stamp="$2" contenido="$3"
-    printf '%s\n' "$contenido" > "${cache}.tmp" 2>/dev/null &&
-        mv -f "${cache}.tmp" "$cache" 2>/dev/null
-    date +%s > "$stamp" 2>/dev/null
-}
-
-_cache_seguridad_refrescar() {
-    (
-        local nueva
-        nueva=$(mostrar_dashboard_seguridad)
-        printf '%s\n' "$nueva" > "${LOGO_SEG_CACHE}.tmp" 2>/dev/null &&
-            mv -f "${LOGO_SEG_CACHE}.tmp" "$LOGO_SEG_CACHE" 2>/dev/null
-        date +%s > "${LOGO_SEG_CACHE}.stamp" 2>/dev/null
-    ) </dev/null >/dev/null 2>&1 &
-}
-
-dashboard_cacheado() {
-    local rapido seguridad
-
-    # Métricas dinámicas: baratas, se recalculan cada DASH_REFRESCO segundos.
-    if _cache_vigente "$LOGO_DASH_CACHE" "${LOGO_DASH_CACHE}.stamp" "$DASH_REFRESCO"; then
-        rapido=$(cat "$LOGO_DASH_CACHE" 2>/dev/null)
-    else
-        rapido=$(mostrar_dashboard_rapido)
-        _cache_guardar "$LOGO_DASH_CACHE" "${LOGO_DASH_CACHE}.stamp" "$rapido"
-    fi
-
-    # Seguridad: cara. Se muestra la última copia y se refresca aparte.
-    if [ -f "$LOGO_SEG_CACHE" ]; then
-        seguridad=$(cat "$LOGO_SEG_CACHE" 2>/dev/null)
-        if ! _cache_vigente "$LOGO_SEG_CACHE" "${LOGO_SEG_CACHE}.stamp" "$DASH_SEG_REFRESCO"; then
-            _cache_seguridad_refrescar
-        fi
-    else
-        seguridad=$(mostrar_dashboard_seguridad)
-        _cache_guardar "$LOGO_SEG_CACHE" "${LOGO_SEG_CACHE}.stamp" "$seguridad"
-    fi
-
-    # El uptime se calcula en vivo: no depende de la caché de seguridad (180 s).
-    local uptime_txt="${AMARILLO}Uptime:${RESET} ${AZUL}$(uptime_legible)${RESET}"
-    printf '%s\n%s  %b\n' "$rapido" "$seguridad" "$uptime_txt"
 }
 
 stk_limpieza_manual_menu() {
@@ -1194,43 +1022,6 @@ mostrar_interfaz_red() {
     fi
 }
 
-auto_checklist() {
-    local -a pasos=(
-        "actualizacion|🔄  Actualización del sistema"
-        "limpieza|🧹  Limpieza y espacio"
-        "auditoria|🔍  Auditoría de seguridad"
-        "servicios|📊  Servicios y reinicio"
-    )
-
-    # Sin terminal interactiva se ejecutan todos los pasos.
-    # Nota: solo miramos stdin, porque la salida se captura por command substitution.
-    if [ ! -t 0 ]; then
-        printf '%s\n' "${pasos[@]}"
-        return 0
-    fi
-
-    local seleccion
-    seleccion=$(printf '%s\n' "${pasos[@]}" | stk_fzf_ejecutar "Seleccione pasos" "Selecciona los pasos a ejecutar (todos marcados por defecto)." "PASOS DEL MODO AUTO" \
-        --ansi \
-        --multi \
-        --delimiter='|' \
-        --with-nth=2 \
-        --height=~60% \
-        --layout=reverse \
-        --no-sort \
-        --border=rounded \
-        --border-label=" PASOS DEL MODO AUTO " \
-        --prompt="➤ TAB marca/desmarca · ENTER confirma: " \
-        --header="Selecciona los pasos a ejecutar (todos marcados por defecto)." \
-        --bind 'start:select-all' \
-        --color="$FZF_COLORES")
-
-    local rc=$?
-    [ $rc -ne 0 ] && return 1
-    [ -z "$seleccion" ] && return 1
-    printf '%s\n' "$seleccion"
-}
-
 # Globales requeridas: LOG_FILE, LOG_INFO/WARN/ERR, registrar_log, rotar_logs,
 # pintar, mostrar_logo, stk_lock_*, AUTO_PASOS/FASES y helpers de stk_auto_lib.sh.
 modo_auto() {
@@ -1250,34 +1041,15 @@ modo_auto() {
     stk_limpiar
     mostrar_logo
     pintar "$MAGENTA" "════════════════════════════════════════════════════════════════"
-    pintar "$BLANCO"  " 🤖 MODO AUTOMÁTICO INTEGRAL DE MANTENIMIENTO"
+    pintar "$BLANCO"  " 🤖 MODO AUTOMÁTICO DIRECTO DE MANTENIMIENTO"
     pintar "$MAGENTA" "════════════════════════════════════════════════════════════════"
     echo ""
 
-    # --- Checklist de pasos ---
-    local seleccion
-    seleccion=$(auto_checklist)
-    if [ $? -ne 0 ]; then
-        pintar "$AMARILLO" "Modo auto cancelado. No se ha ejecutado nada."
-        echo ""
-        stk_volver_menu "Presione Enter para volver al menú principal..."
-        trap salir SIGINT SIGTERM
-        return 0
-    fi
-
-    local -a PASOS_EJECUTADOS=()
-    local linea
-    while IFS= read -r linea; do
-        [ -n "$linea" ] && PASOS_EJECUTADOS+=("${linea%%|*}")
-    done <<< "$seleccion"
-
-    if [ ${#PASOS_EJECUTADOS[@]} -eq 0 ]; then
-        pintar "$AMARILLO" "No has seleccionado ningún paso."
-        echo ""
-        stk_volver_menu "Presione Enter para volver al menú principal..."
-        trap salir SIGINT SIGTERM
-        return 0
-    fi
+    # Ejecución directa: sin checklist. Flujo seguro y práctico por defecto.
+    local -a PASOS_EJECUTADOS=(actualizacion limpieza auditoria servicios)
+    pintar "$CIAN" "➤ Ejecución directa: actualización, limpieza segura, auditoría y revisión de servicios."
+    pintar "$AZUL" "   Perfil seguro: sin preguntas, sin full-upgrade implícito y sin acciones destructivas."
+    echo ""
 
     # --- Lock: evita ejecuciones simultáneas (también con el cron) ---
     if ! stk_lock_adquirir; then
@@ -1292,7 +1064,7 @@ modo_auto() {
     T_INICIO=$(date +%s)
     FECHA_INICIO=$(date '+%Y-%m-%d %H:%M:%S')
 
-    registrar_log "$LOG_INFO" "=== INICIO DE MODO AUTO INTEGRAL ==="
+    registrar_log "$LOG_INFO" "=== INICIO DE MODO AUTO DIRECTO ==="
     registrar_log "$LOG_INFO" "PASOS: ${PASOS_EJECUTADOS[*]}"
 
     # --- Estado inicial (por si algún paso no se ejecuta) ---
@@ -1809,26 +1581,291 @@ auditoria_seguridad() {
 
 Actualizar_sistema() {
     trap "stk_limpiar; declare -F stk_lock_liberar >/dev/null 2>&1 && stk_lock_liberar; trap salir SIGINT SIGTERM; return" SIGINT
-    stk_limpiar
-    mostrar_logo
-    pintar $AZUL_BRILLANTE "➤ Iniciando actualización manual del sistema..."
-    echo ""
 
     if ! declare -F stk_actualizar_manual >/dev/null 2>&1; then
-        pintar $ROJO "❌ Falta la biblioteca del modo automático (stk_auto_lib.sh)."
+        stk_limpiar
+        mostrar_logo
+        pintar "$ROJO" "❌ Falta la biblioteca del modo automático (stk_auto_lib.sh)."
         stk_volver_menu "Presione Enter para volver al menú..."
         trap salir SIGINT SIGTERM
         return 1
     fi
 
-    # Perfil MANUAL: full-upgrade, confirmaciones y reparación bajo pregunta.
-    # La librería gestiona el lock y la bitácora; aquí solo se muestra el menú.
+    # Configuración por defecto (segura)
+    local perfil="personal"
+    local metodo="upgrade"
+    local dry_run="false"
+    local do_flatpak="true"
+    local do_snap="true"
+    local do_autoremove="false"
+    local do_cache="false"
+    local reparar_dpkg="preguntar"
+
+    stk_manual_aplicar_perfil() {
+        case "$1" in
+            personal)
+                perfil="personal"; metodo="upgrade"; dry_run="false"
+                do_flatpak="true"; do_snap="true"; do_autoremove="false"
+                do_cache="false"; reparar_dpkg="preguntar"
+                ;;
+            servidor)
+                perfil="servidor"; metodo="upgrade"; dry_run="false"
+                do_flatpak="false"; do_snap="false"; do_autoremove="false"
+                do_cache="false"; reparar_dpkg="nunca"
+                ;;
+            personalizado)
+                perfil="personalizado"
+                ;;
+        esac
+    }
+
+    stk_manual_resumen() {
+        local etiqueta_metodo="$metodo"
+        [ "$metodo" = "full-upgrade" ] && etiqueta_metodo="full-upgrade/dist-upgrade"
+        [ "$dry_run" = true ] && etiqueta_metodo="$etiqueta_metodo (simulación)"
+        echo -e "  ${AMARILLO}Perfil:${RESET}        ${BLANCO}${perfil}${RESET}"
+        echo -e "  ${AMARILLO}Estrategia:${RESET}    ${BLANCO}${etiqueta_metodo}${RESET}"
+        echo -e "  ${AMARILLO}Flatpak:${RESET}       ${BLANCO}${do_flatpak}${RESET}"
+        echo -e "  ${AMARILLO}Snap:${RESET}          ${BLANCO}${do_snap}${RESET}"
+        echo -e "  ${AMARILLO}Autoremove:${RESET}    ${BLANCO}${do_autoremove}${RESET}"
+        echo -e "  ${AMARILLO}Limpiar caché:${RESET} ${BLANCO}${do_cache}${RESET}"
+        echo -e "  ${AMARILLO}Reparar dpkg:${RESET}  ${BLANCO}${reparar_dpkg}${RESET} (solo APT, ante error)"
+        echo -e "  ${AMARILLO}Gestor:${RESET}        ${BLANCO}${Package:-desconocido}${IMMUTABLE:+ (inmutable)}${RESET}"
+    }
+
+    stk_manual_toggle() {
+        case "$1" in
+            true) echo "false" ;;
+            *)    echo "true" ;;
+        esac
+    }
+
+    while true; do
+        stk_limpiar
+        mostrar_logo
+        pintar "$MAGENTA" "════════════════════════════════════════════════════════════════"
+        pintar "$BLANCO"  " 🔄 ACTUALIZACIÓN MANUAL PROFESIONAL"
+        pintar "$MAGENTA" "════════════════════════════════════════════════════════════════"
+        echo ""
+        pintar "$CIAN" "Selecciona un perfil para gestionar actualizaciones con control profesional."
+        echo ""
+
+        local preview_perfil='
+            sel="$1"
+            case "${sel%%.*}" in
+                1)
+                    printf "\033[1;36m👤 PERSONAL (RECOMENDADO)\033[0m\n\n"
+                    printf "Equipo personal/escritorio. Seguro y práctico.\n\n"
+                    printf "\033[33mIncluye:\033[0m\n"
+                    printf "  • Estrategia conservadora: upgrade\n"
+                    printf "  • Flatpak/Snap: habilitados si existen\n"
+                    printf "  • Autoremove: no\n  • Limpiar caché: no\n"
+                    printf "  • Reparación dpkg (APT): preguntar ante error\n"
+                    ;;
+                2)
+                    printf "\033[1;36m🖥️ SERVIDOR\033[0m\n\n"
+                    printf "Servidor o equipo de producción. Prioriza estabilidad.\n\n"
+                    printf "\033[33mIncluye:\033[0m\n"
+                    printf "  • Estrategia conservadora: upgrade\n"
+                    printf "  • Flatpak/Snap: desactivados por defecto\n"
+                    printf "  • Autoremove: no\n  • Limpiar caché: no\n"
+                    printf "  • Reparación dpkg: nunca automática\n\n"
+                    printf "\033[32mRecomendación:\033[0m revisa con simulación antes de aplicar.\n"
+                    ;;
+                3)
+                    printf "\033[1;36m⚙️ PERSONALIZADO\033[0m\n\n"
+                    printf "Elige opciones profesionales manualmente.\n\n"
+                    printf "\033[33mPuedes ajustar:\033[0m\n"
+                    printf "  • Estrategia: upgrade / full-upgrade / simulación\n"
+                    printf "  • Flatpak y Snap\n"
+                    printf "  • Autoremove y limpieza de caché\n"
+                    printf "  • Política de reparación dpkg (APT)\n"
+                    ;;
+                4)
+                    printf "\033[1;36m↩ VOLVER\033[0m\n\nRegresa al menú anterior.\n"
+                    ;;
+            esac'
+
+        local accion_perfil
+        accion_perfil=$(echo -e "1. 👤 Personal (recomendado)\n2. 🖥️ Servidor\n3. ⚙️ Personalizado\n4. ↩ Volver" | \
+            stk_fzf preview "Seleccione" "ACTUALIZACIÓN MANUAL" "$preview_perfil")
+        local rc_fzf=$?
+        if [[ $rc_fzf -ne 0 || "$accion_perfil" == *"Volver"* ]]; then
+            trap salir SIGINT SIGTERM
+            return 0
+        fi
+
+        case ${accion_perfil%%.*} in
+            1) stk_manual_aplicar_perfil personal ;;
+            2) stk_manual_aplicar_perfil servidor ;;
+            3) stk_manual_aplicar_perfil personalizado ;;
+            *) continue ;;
+        esac
+
+        if [ "$perfil" = "personalizado" ]; then
+            while true; do
+                stk_limpiar
+                mostrar_logo
+                pintar "$MAGENTA" "════════════════════════════════════════════════════════════════"
+                pintar "$BLANCO"  " ⚙️ ACTUALIZACIÓN MANUAL - PERSONALIZADO"
+                pintar "$MAGENTA" "════════════════════════════════════════════════════════════════"
+                echo ""
+                stk_manual_resumen
+                echo ""
+                local opts_custom="1. 🔁 Estrategia: ${metodo}$([ "$dry_run" = true ] && echo ' + simulación')
+2. 📦 Flatpak: ${do_flatpak}
+3. 📦 Snap: ${do_snap}
+4. 🧹 Autoremove/huérfanos: ${do_autoremove}
+5. 🗃️ Limpiar caché: ${do_cache}
+6. 🔧 Reparar dpkg (APT): ${reparar_dpkg}
+7. ✅ Continuar con esta configuración
+8. ↩ Volver a perfiles"
+                local accion_custom
+                accion_custom=$(echo -e "$opts_custom" | stk_fzf_menu "Seleccione" "OPCIONES PROFESIONALES")
+                if [[ $? -ne 0 || "$accion_custom" == *"Volver a perfiles"* ]]; then
+                    break
+                fi
+                case ${accion_custom%%.*} in
+                    1)
+                        local estrategia
+                        estrategia=$(echo -e "1. Conservadora (upgrade)\n2. Completa (full-upgrade/dist-upgrade)\n3. Simulación (dry-run)\n4. ↩ Volver" | stk_fzf_menu "Estrategia" "ESTRATEGIA DE ACTUALIZACIÓN")
+                        case ${estrategia%%.*} in
+                            1) metodo="upgrade"; dry_run="false" ;;
+                            2) metodo="full-upgrade"; dry_run="false" ;;
+                            3) dry_run="true" ;;
+                        esac
+                        ;;
+                    2) do_flatpak=$(stk_manual_toggle "$do_flatpak") ;;
+                    3) do_snap=$(stk_manual_toggle "$do_snap") ;;
+                    4) do_autoremove=$(stk_manual_toggle "$do_autoremove") ;;
+                    5) do_cache=$(stk_manual_toggle "$do_cache") ;;
+                    6)
+                        local rep
+                        rep=$(echo -e "1. Preguntar ante error\n2. Nunca\n3. Intentar automáticamente\n4. ↩ Volver" | stk_fzf_menu "Reparación" "REPARACIÓN DPKG (APT)")
+                        case ${rep%%.*} in
+                            1) reparar_dpkg="preguntar" ;;
+                            2) reparar_dpkg="nunca" ;;
+                            3) reparar_dpkg="si" ;;
+                        esac
+                        ;;
+                    7)
+                        break 2
+                        ;;
+                esac
+            done
+            continue
+        fi
+
+        # Personal / Servidor: confirmar resumen
+        stk_limpiar
+        mostrar_logo
+        pintar "$MAGENTA" "════════════════════════════════════════════════════════════════"
+        pintar "$BLANCO"  " ✅ CONFIRMAR ACTUALIZACIÓN MANUAL"
+        pintar "$MAGENTA" "════════════════════════════════════════════════════════════════"
+        echo ""
+        stk_manual_resumen
+        echo ""
+        pintar "$AZUL" "Se mostrará el progreso en pantalla y quedará registrado en la bitácora."
+        [ "$dry_run" = true ] && pintar "$AMARILLO" "Simulación: no se aplicarán cambios."
+        echo ""
+        local confirma
+        confirma=$(echo -e "1. ✅ Ejecutar ahora\n2. ⚙️ Ajustar opciones\n3. ↩ Cancelar" | stk_fzf_menu "Confirmar" "CONFIRMAR")
+        if [[ $? -ne 0 || "$confirma" == *"Cancelar"* ]]; then
+            trap salir SIGINT SIGTERM
+            return 0
+        fi
+        case ${confirma%%.*} in
+            1) break ;;
+            2)
+                perfil="personalizado"
+                while true; do
+                    stk_limpiar
+                    mostrar_logo
+                    pintar "$MAGENTA" "════════════════════════════════════════════════════════════════"
+                    pintar "$BLANCO"  " ⚙️ AJUSTAR OPCIONES"
+                    pintar "$MAGENTA" "════════════════════════════════════════════════════════════════"
+                    echo ""
+                    stk_manual_resumen
+                    echo ""
+                    local opts_adj="1. 🔁 Estrategia: ${metodo}$([ "$dry_run" = true ] && echo ' + simulación')
+2. 📦 Flatpak: ${do_flatpak}
+3. 📦 Snap: ${do_snap}
+4. 🧹 Autoremove/huérfanos: ${do_autoremove}
+5. 🗃️ Limpiar caché: ${do_cache}
+6. 🔧 Reparar dpkg (APT): ${reparar_dpkg}
+7. ✅ Ejecutar con esta configuración
+8. ↩ Volver"
+                    local accion_adj
+                    accion_adj=$(echo -e "$opts_adj" | stk_fzf_menu "Seleccione" "AJUSTAR OPCIONES")
+                    if [[ $? -ne 0 || "$accion_adj" == *"Volver"* ]]; then break; fi
+                    case ${accion_adj%%.*} in
+                        1)
+                            local estrategia
+                            estrategia=$(echo -e "1. Conservadora (upgrade)\n2. Completa (full-upgrade/dist-upgrade)\n3. Simulación (dry-run)\n4. ↩ Volver" | stk_fzf_menu "Estrategia" "ESTRATEGIA DE ACTUALIZACIÓN")
+                            case ${estrategia%%.*} in
+                                1) metodo="upgrade"; dry_run="false" ;;
+                                2) metodo="full-upgrade"; dry_run="false" ;;
+                                3) dry_run="true" ;;
+                            esac
+                            ;;
+                        2) do_flatpak=$(stk_manual_toggle "$do_flatpak") ;;
+                        3) do_snap=$(stk_manual_toggle "$do_snap") ;;
+                        4) do_autoremove=$(stk_manual_toggle "$do_autoremove") ;;
+                        5) do_cache=$(stk_manual_toggle "$do_cache") ;;
+                        6)
+                            local rep
+                            rep=$(echo -e "1. Preguntar ante error\n2. Nunca\n3. Intentar automáticamente\n4. ↩ Volver" | stk_fzf_menu "Reparación" "REPARACIÓN DPKG (APT)")
+                            case ${rep%%.*} in
+                                1) reparar_dpkg="preguntar" ;;
+                                2) reparar_dpkg="nunca" ;;
+                                3) reparar_dpkg="si" ;;
+                            esac
+                            ;;
+                        7) break 3 ;;
+                    esac
+                done
+                ;;
+        esac
+    done
+
+    stk_limpiar
+    mostrar_logo
+    pintar "$AZUL_BRILLANTE" "➤ Ejecutando actualización manual ($perfil)..."
+    echo ""
+    stk_manual_resumen
+    echo ""
+
+    export MANUAL_PERFIL="$perfil"
+    export MANUAL_METODO="$metodo"
+    export MANUAL_DRY_RUN="$dry_run"
+    export MANUAL_FLATPAK="$do_flatpak"
+    export MANUAL_SNAP="$do_snap"
+    export MANUAL_AUTOREMOVE="$do_autoremove"
+    export MANUAL_LIMPIAR_CACHE="$do_cache"
+    export MANUAL_REPARAR_DPKG="$reparar_dpkg"
+
     stk_actualizar_manual
     local rc=$?
+
+    echo ""
+    pintar "$CIAN" "── Revisión final ──"
+    if declare -F stk_servicios >/dev/null 2>&1; then
+        stk_servicios
+        [ "$REBOOT_REQUIRED" = true ] && pintar "$AMARILLO" "🔄 Reinicio recomendado${REBOOT_PKGS:+ (paquetes: $REBOOT_PKGS)}"
+        [ "$KERNEL_PENDIENTE" = true ] && pintar "$AMARILLO" "🧠 Kernel nuevo instalado; se aplicará al reiniciar."
+        [ -n "$NEEDRESTART" ] && pintar "$AMARILLO" "Servicios que necesitan reinicio: $NEEDRESTART"
+        [ ${#SVC_FAILED_ARR[@]} -gt 0 ] && pintar "$AMARILLO" "⚠️ Servicios fallidos: ${SVC_FAILED_ARR[*]}"
+        if [ "$REBOOT_REQUIRED" != true ] && [ "$KERNEL_PENDIENTE" != true ] && [ -z "$NEEDRESTART" ] && [ ${#SVC_FAILED_ARR[@]} -eq 0 ]; then
+            pintar "$VERDE" "✔ Sin reinicio pendiente ni servicios fallidos detectados."
+        fi
+    fi
+
+    unset MANUAL_PERFIL MANUAL_METODO MANUAL_DRY_RUN MANUAL_FLATPAK MANUAL_SNAP MANUAL_AUTOREMOVE MANUAL_LIMPIAR_CACHE MANUAL_REPARAR_DPKG
 
     trap "stk_limpiar; declare -F stk_lock_liberar >/dev/null 2>&1 && stk_lock_liberar; trap salir SIGINT SIGTERM; return $rc" SIGINT
     stk_volver_menu "Presione Enter para volver al menú..."
     trap salir SIGINT SIGTERM
+    return "$rc"
 }
 instalar_programa() {
     trap "stk_limpiar; trap salir SIGINT SIGTERM; return" SIGINT
@@ -2962,7 +2999,7 @@ menu() {
     while true; do
         stk_limpiar
 
-opciones="0. 🤖 | MODO AUTO         | Update + Servicios + Auditoria + Limpieza
+opciones="0. 🤖 | MODO AUTO         | Directo y seguro: update, limpieza, auditoría, servicios
 1. 📈 | DASHBOARD         | Vista en vivo del equipo (DASH4ME)
 2. 🛡️ | AUDITORÍA RÁPIDA  | Informe de seguridad del sistema
      \e[90m─── Submenús ───────────────────────────────────────\e[0m
@@ -3151,16 +3188,8 @@ if [ ${#missing_tools[@]} -gt 0 ]; then
     fi
 fi
 
-# --- LOGO Y DASHBOARD DE ESTADO (estilo PROC4ME) ---
-DASH_REFRESCO=15      # Caché de métricas dinámicas (carga, RAM, disco, temperatura)
-DASH_SEG_REFRESCO=180 # Caché del bloque de seguridad (servicios, firewall, SSH, red)
-LOGO_DASH_CACHE="$STK_TMP_DIR/dashboard_${UID:-0}"
-LOGO_SEG_CACHE="$STK_TMP_DIR/seguridad_${UID:-0}"
-
-# Datos que no cambian durante la ejecución: se leen una sola vez.
-KERNEL_STK=$(uname -r 2>/dev/null || echo "N/D")
-HOST_STK=$(hostname 2>/dev/null || cat /etc/hostname 2>/dev/null || echo "Desconocido")
-SO_STK="${PRETTY_NAME:-${OS_ID:-Desconocido}}"
+# Dashboard del menú principal: config/caché en stk_dashboard_lib.sh.
+# Datos de sistema (HOST/SO/KERNEL) los define stk_ui_lib.sh; se reutilizan aquí.
 
 # --- CONFIGURACIÓN DEL MODO AUTOMÁTICO ---
 AUTO_MIN_ESPACIO_MB=1024          # Espacio libre mínimo en / para actualizar

@@ -4,7 +4,7 @@
 <img width="500" height="300" alt="STK Banner" src="https://github.com/DanSanMar/STK/blob/main/img/Pasted%20Image.png" />
 
 <!-- ETIQUETAS ESENCIALES -->
-![Version](https://img.shields.io/badge/versión-7.0.0-blue?style=flat-square&logo=github)
+![Version](https://img.shields.io/badge/versión-7.1.0-blue?style=flat-square&logo=github)
 ![Estado](https://img.shields.io/badge/estado-En%20Desarrollo-yellow?style=flat-square&logo=github)
 ![Linux](https://img.shields.io/badge/plataforma-Linux-success?style=flat-square&logo=linux)
 ![Bash](https://img.shields.io/badge/bash-4.0+-brightgreen?style=flat-square&logo=gnu-bash)
@@ -13,7 +13,7 @@
 ![GitHub stars](https://img.shields.io/github/stars/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 ![GitHub last commit](https://img.shields.io/github/last-commit/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 
-# 🛠️ STK - System Tool Kit (v7.0.0)
+# 🛠️ STK - System Tool Kit (v7.1.0)
 
 </div>
 
@@ -32,7 +32,7 @@
 * **Nuevas funciones de la v.5.9.5:** Se añade menú de gestión de tareas programadas con Cron.
 * **Nuevas funciones de la v.5.9.7:** Se añaden flags para la utilización directa de las funciones más habituales y una ayuda para recordarlas.
 * **Nuevas funciones de la v.6.5.0:** Logo renovado al estilo PROC4ME y dashboard de estado en los menús con servicios fallidos, puertos abiertos, temperatura, UFW, SSH e Internet.
-* **Nuevas funciones de la v.6.6.0:** Cabecera animada (colores cada 3 s y reloj en vivo) y Modo Auto reforzado con checklist de pasos, preflight, snapshot previo, timeouts, auditoría ampliada e informe en pantalla y bitácora.
+* **Nuevas funciones de la v.6.6.0:** Cabecera animada (colores cada 3 s y reloj en vivo) y Modo Auto reforzado con ejecución directa, preflight, snapshot previo, timeouts, auditoría ampliada e informe en pantalla y bitácora.
 * **Mejoras de la v.6.6.1:** Menús sin esperas al salir, dashboard con carga/RAM/disco/temperatura y bloque de seguridad refrescado en segundo plano.
 * **Mejoras de la v.6.6.2:** Comprobación de Internet unificada y fiable (estilo dash4me), informe JSON del Modo Auto generado con `jq`, limpieza de huérfanos de `pacman` corregida, nueva sección **Seguridad** en el menú principal y **JOBS4ME**, dashboard de análisis de servicios y tareas programadas con explorador FZF.
 * **Mejoras de la v.6.6.4:** Integración de **INSTALL4ME** como instalador por categorías en el menú de Software, con paleta FZF y log unificados con STK, y biblioteca `stk_header.sh` de cabeceras responsive.
@@ -43,8 +43,8 @@
 * **Dashboard de redes locales (LOCALSCAN4ME v1.1):** Descubre **todas** las redes IPv4 activas (no solo la interfaz por defecto), las separa en físicas/virtuales (Docker, VPN, puentes) y permite elegir todas, solo las físicas, una concreta, un CIDR manual o **auditar un host directamente sin inventariar la red**. Avisa antes de barridos muy grandes (más de 4096 direcciones). Inventario unificado con deduplicación por IP (ARP; `nmap -sn` como respaldo, incluidos hosts sin MAC), resumen por red/fabricante, perfiles por host (identificación, exposición, higiene, TLS) y un **barrido de toda la red** que lista hosts con puertos abiertos y marca servicios sensibles **con la IP de cada host**. Reintenta `nmap -sS` con `-sT` si no hay `CAP_NET_RAW` y muestra el progreso en vivo en el barrido. Enfoque de auditor interno: solo lectura, redes propias o autorizadas. Se integra en **Información → Red e interfaces**, junto a la información de red ya existente. `nmap` es obligatorio; `arp-scan` y `fzf` son opcionales (hay fallback a `nmap -sn` y menús de texto) y se instalan bajo pregunta con el gestor nativo (o `rpm-ostree`). Usa `stk_header.sh` (el logo también se muestra como header de FZF) y el log central con etiqueta `[LOCALSCAN4ME]`.
 * **Compatibilidad (fase 1):** Nueva capa de degradación elegante en `stk_header.sh`: sanea `TERM` desconocido (Ghostty, Kitty, tmux…), detecta la versión real de `fzf` antes de usar sockets UNIX (`--listen` requiere ≥ 0.66), retira opciones no soportadas, ignora `FZF_DEFAULT_OPTS` en los menús, sustituye `clear`/`tput` por secuencias ANSI y ofrece menú textual sin TTY. Avisos deduplicados, resumen al salir y flag `-d, --diagnostico`.
 * **Compatibilidad (fase 2):** Todos los módulos (`hard4me`, `jobs4me`, `dash4me`, `proc4me`, `stop4me`, `stk_cron`, `install4me`, `localscan4me`) cargan la capa, sustituyen `clear`/`tput` por los equivalentes ANSI y enrutan sus menús FZF por `stk_fzf_ejecutar`, heredando los fallbacks.
-* **Compatibilidad (fase 3):** El resto de selectores (menús secundarios, exploradores de directorios y backups, checklist del modo auto, búsquedas de logs e informes) también pasan por el wrapper. Se añade aviso de locale sin UTF-8, el chequeo de red deja de ser un error fatal y la detección de TTY usa `/dev/tty` para no dar falsos avisos dentro de `$(...)`.
-* **Actualización con dos perfiles:** `stk_auto_lib.sh` separa el **perfil auto** (una sola pasada, sin preguntas, `apt-get upgrade` —nunca `full-upgrade` por defecto—, sin `dpkg --configure -a` automático, timeouts por fase con `SIGKILL` de respaldo, stdin `/dev/null` y fd del lock cerrado en los hijos) del **perfil manual** (`full-upgrade`, confirmaciones y reparación bajo pregunta, con timeouts más amplios). Ambos comparten lock, preflight y bitácora. El modo auto muestra un latido de progreso en TTY y registra inicio/fin/código/duración de cada fase con etiqueta `[AUTO]` o `[MANUAL]`; el resumen final incluye las duraciones por fase.
+* **Compatibilidad (fase 3):** El resto de selectores (menús secundarios, exploradores de directorios y backups, selecciones interactivas y búsquedas de logs e informes) también pasan por el wrapper. Se añade aviso de locale sin UTF-8, el chequeo de red deja de ser un error fatal y la detección de TTY usa `/dev/tty` para no dar falsos avisos dentro de `$(...)`.
+* **Actualización con dos perfiles:** `stk_auto_lib.sh` separa el **perfil auto** (directo, una sola pasada, sin preguntas, `upgrade` —nunca `full-upgrade` por defecto—, sin `dpkg --configure -a` automático, timeouts por fase con `SIGKILL` de respaldo, stdin `/dev/null` y fd del lock cerrado en los hijos) del **perfil manual profesional** (menú con perfiles Personal/Servidor/Personalizado: estrategia `upgrade`/`full-upgrade`/simulación, Flatpak/Snap, autoremove, caché y política de reparación dpkg, con confirmación previa). Ambos comparten lock, preflight y bitácora. El modo auto muestra un latido de progreso en TTY y registra inicio/fin/código/duración de cada fase con etiqueta `[AUTO]` o `[MANUAL]`; el resumen final incluye las duraciones por fase.
 * **Snap y Flatpak son opcionales:** Si el comando no está instalado, STK omite ese bloque sin error. En el perfil auto se pueden desactivar con `AUTO_FLATPAK_UPDATE=false` y `AUTO_SNAP_REFRESH=false`. Para Snap se comprueba primero si hay paquetes instalados y se usa `snap refresh --list` (solo lectura) para no refrescar si no hay nada pendiente. **Snap no es necesario para las instantáneas de STK**: `stk_snapshot` usa `snapper`, `timeshift` o, como mínimo, una lista de paquetes en `/var/lib/stk/snapshots`, y funciona igual en ext4, XFS o btrfs.
 ---
 
@@ -135,7 +135,7 @@ El script lee las variables de `/etc/os-release` con lógica de caída escalonad
 * **Programador (Cron):** Integración con `stk_cron.sh` para la automatización y consulta de tareas programadas en el sistema. El wrapper y el modo auto comparten `stk_auto_lib.sh` y el mismo lock `flock`. Las notificaciones de escritorio no instalan dependencias por su cuenta, leen el último bloque completo del resumen y se activan/desactivan desde la opción **5. Notificaciones** del menú de tareas automáticas.
 
 ### 🤖 Modo Auto Integral
-* **Checklist de pasos:** Menú `fzf --multi` para elegir actualización, limpieza, auditoría y servicios, todos marcados por defecto. `TAB` marca/desmarca, `ENTER` confirma y `ESC` cancela. Sin terminal interactiva se ejecutan todos.
+* **Modo auto directo:** Ejecuta sin checklist un flujo seguro y práctico: actualización, limpieza segura, auditoría y revisión de servicios. Sin terminal interactiva funciona igual, con las mismas protecciones (lock, preflight, snapshot y bitácora).
 * **Preflight:** Comprueba red, espacio libre, gestor de paquetes ocupado y batería antes de empezar. Si algo no es seguro, omite la actualización y continúa con el resto.
 * **Snapshot previo:** Punto de recuperación con `snapper`, `timeshift` o respaldo de la lista de paquetes en `/var/lib/stk/snapshots/`.
 * **Ejecución robusta:** Lock `flock` compartido con el cron contra ejecuciones simultáneas, timeouts por paso y `Ctrl+C` que libera el bloqueo y vuelve al menú.
@@ -190,13 +190,18 @@ Si ya has clonado STK, ejecuta `sudo ./stk2.sh` y elige `s` cuando falten herram
 
 ## 📝 Registro de Cambios
 
-### 📝 v7.0.0 (Actual)
-* **Actualizaciones más robustas:** Separación clara entre modo normal (interactivo, `full-upgrade` y reparación opcional con `dpkg --configure -a`) y modo auto (no interactivo, `upgrade`, sin reparación automática). APT con timeouts de red/bloqueo y `NEEDRESTART_MODE=a` en auto; timeouts por fase con `SIGKILL` de respaldo (update 300 s, upgrade 900 s, flatpak/snap 300 s) en lugar de un único bloque de 60 min. `AUTO_APT_METODO=full-upgrade` permite activar explícitamente el modo más agresivo en el perfil auto.
-* **Menú principal reorganizado:** Enlaces directos para **Modo auto**, **Dashboard** (DASH4ME) y **Auditoría rápida**, separados por una línea atenuada que el cursor salta automáticamente (`focus:transform`) de los submenús **Información** (antes Monitorización; sin DASH4ME, con bitácora e historial de actualizaciones), **Seguridad**, **Administración** (Control de servicios), **Software y actualizaciones** (Gestionar programas fusiona INSTALL4ME con instalar/desinstalar por nombre) y **Mantenimiento** (solo limpieza y rotación de logs).
+### 📝 v7.1.0 (Actual)
+* **Modo auto directo:** Se elimina el checklist interactivo. El modo auto ejecuta directamente un flujo seguro y práctico: actualización, limpieza segura, auditoría y revisión de servicios, con lock, preflight, snapshot y bitácora.
+* **Actualización manual profesional:** La selección se traslada a `Software y actualizaciones → Actualización manual profesional`. Incluye perfiles **Personal**, **Servidor** y **Personalizado**, con estrategia `upgrade`/`full-upgrade`/simulación, Flatpak/Snap, autoremove, limpieza de caché, política de reparación dpkg (APT) y revisión final de reinicio/servicios.
+* **Perfiles seguros por defecto:** El auto mantiene `upgrade` sin acciones destructivas; el manual requiere confirmación previa y respeta compatibilidad legacy para callers que no configuren el nuevo perfil manual.
+
+### 📝 v7.0.0
+* **Actualizaciones más robustas:** Separación clara entre modo automático directo (no interactivo, perfil seguro: `upgrade`, sin reparación automática, sin acciones destructivas) y actualización manual profesional (menú con perfiles Personal/Servidor/Personalizado, estrategia `upgrade`/`full-upgrade`/simulación, Flatpak/Snap, autoremove, caché y política de reparación dpkg). APT con timeouts de red/bloqueo y `NEEDRESTART_MODE=a` en auto; timeouts por fase con `SIGKILL` de respaldo. `AUTO_APT_METODO=full-upgrade` permite activar explícitamente el modo más agresivo en el perfil auto.
+* **Menú principal reorganizado:** Enlaces directos para **Modo auto** (directo y seguro), **Dashboard** (DASH4ME) y **Auditoría rápida**, separados por una línea atenuada que el cursor salta automáticamente (`focus:transform`) de los submenús **Información** (antes Monitorización; sin DASH4ME, con bitácora e historial de actualizaciones), **Seguridad**, **Administración** (Control de servicios), **Software y actualizaciones** (actualización manual profesional + gestionar programas) y **Mantenimiento** (solo limpieza y rotación de logs).
 * **Consultas rápidas añadidas:** **Información** incorpora *Reinicio pendiente* (`reboot-required`, kernel instalado frente al en uso y `needrestart`) y *Ruta de bitácora* (bitácora principal, historial rotado y log del cron); **Mantenimiento** incorpora *Diagnóstico de STK* (`stk_diagnostico`, también accesible con `-d, --diagnostico`). Todas son de solo lectura.
-* **Menús con previews:** Submenús de Información, Seguridad, Administración, Software y actualizaciones y Mantenimiento con previews `fzf` (altura ampliada y pista `Shift+↑/↓`), opción `Actualización del Sistema (Asistida)` y `Limpieza auto/manual` directa.
+* **Menús con previews:** Submenús de Información, Seguridad, Administración, Software y actualizaciones y Mantenimiento con previews `fzf` (altura ampliada y pista `Shift+↑/↓`), opción `Actualización manual profesional` con perfiles Personal/Servidor/Personalizado y `Limpieza auto/manual` directa.
 * **Superlimpieza flexible:** `stk_limpieza` soporta `auto | completa | manual` con selección de pasos (`journal,cache,thumbnails,orphans,trash`). La papelera muestra vista previa de elementos antes de confirmar el borrado.
-* **Modo auto más claro:** El resumen final indica la ruta de bitácora y recuerda que los logs de actualizaciones también pueden verse en `Información → Historial de actualizaciones`.
+* **Modo auto directo:** Se elimina el checklist interactivo. El modo auto ejecuta directamente un flujo seguro: actualización, limpieza segura, auditoría y revisión de servicios. La selección de opciones se traslada a **Actualización manual profesional**, con perfiles Personal/Servidor/Personalizado y controles de estrategia, simulación, Flatpak/Snap, autoremove, caché y reparación dpkg.
 
 ### 📝 v6.6.9
 * **Compatibilidad:** Nueva capa de degradación elegante en `stk_header.sh` para sobrevivir a entornos distintos (Debian con ncurses/fzf antiguos, Ghostty/Kitty/tmux, sudo con `env_reset`, sin TTY, cron, locales C).
