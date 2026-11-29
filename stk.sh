@@ -1206,6 +1206,9 @@ modo_auto() {
         fi
         TIEMPOS+=("Actualización: $(( $(date +%s) - T_PASO ))s")
         echo ""
+        if printf '%s\n' "${PASOS_EJECUTADOS[@]}" | grep -qx "limpieza"; then
+            stk_volver_menu "Actualización terminada. Presione Enter para continuar con la limpieza..."
+        fi
     fi
 
     # ======================================================================
