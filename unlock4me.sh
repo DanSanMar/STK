@@ -543,12 +543,15 @@ reparaciones_de() {
     case "$1" in
         apt)
             printf '%s\n' \
+                '60|Comprobar cola de dpkg (dpkg --audit)|dpkg --audit' \
+                '300|Verificar integridad de archivos (dpkg -V)|dpkg -V' \
                 '900|Configurar paquetes pendientes (dpkg --configure -a)|dpkg --configure -a' \
                 '900|Reparar dependencias rotas (apt-get -f install)|apt-get -f install -y'
             ;;
         dnf)
             printf '%s\n' \
                 '300|Verificar paquetes y dependencias (dnf check)|dnf check' \
+                '600|Verificar archivos de paquetes (rpm -Va)|rpm -Va --quiet' \
                 '900|Reconstruir base de datos RPM (rpm --rebuilddb)|rpm --rebuilddb'
             ;;
         rpm)
@@ -563,10 +566,12 @@ reparaciones_de() {
         zypper)
             printf '%s\n' \
                 '600|Verificar dependencias (zypper verify)|zypper --non-interactive verify' \
+                '600|Verificar archivos de paquetes (rpm -Va)|rpm -Va --quiet' \
                 '900|Reconstruir base de datos RPM (rpm --rebuilddb)|rpm --rebuilddb'
             ;;
         apk)
             printf '%s\n' \
+                '180|Auditar cambios en el sistema (apk audit)|apk audit' \
                 '600|Reparar paquetes APK (apk fix)|apk fix'
             ;;
         rpm-ostree)
@@ -601,6 +606,166 @@ elegir_gestor() {
     printf '%s' "${GESTORES[$(( i - 1 ))]}"
 }
 
+# --- Identificación de paquetes con incidencias (best-effort) ---
+extraer_paquetes_pacman() {
+    local salida="$1" dir pkg
+    {
+        printf '%s\n' "$salida" | sed -nE 's/^advertencia: ([^:]+):.*/\1/p'
+        # La base de datos de archivos puede faltar: se deduce el nombre del
+        # paquete contrastando el directorio con la lista instalada.
+        while IFS= read -r dir; do
+            [ -n "$dir" ] || continue
+            while IFS= read -r pkg; do
+                case "$dir" in "$pkg"-*) printf '%s\n' "$pkg"; break ;; esac
+            done < <(pacman -Qq 2>/dev/null)
+        done < <(printf '%s\n' "$salida" | sed -nE 's@.*/var/lib/pacman/local/([^/]+)/files.*@\1@p')
+    } | sort -u
+}
+
+extraer_paquetes_deb() {
+    local salida="$1" archivo pkg
+    {
+        while IFS= read -r archivo; do
+            [ -n "$archivo" ] || continue
+            [ "${archivo:0:1}" = / ] || continue
+            pkg=$(dpkg -S -- "$archivo" 2>/dev/null | head -n 1)
+            pkg=${pkg%%:*}
+            [ -n "$pkg" ] || continue
+            printf '%s\n' "$pkg"
+        done < <(printf '%s\n' "$salida" | awk '{print $NF}' | sort -u | head -n 40)
+    } | sort -u
+}
+
+extraer_paquetes_rpm() {
+    local salida="$1" archivo pkg
+    {
+        while IFS= read -r archivo; do
+            [ -n "$archivo" ] || continue
+            [ "${archivo:0:1}" = / ] || continue
+            pkg=$(rpm -qf -- "$archivo" 2>/dev/null | head -n 1)
+            [ -n "$pkg" ] || continue
+            case "$pkg" in *"not owned by"*|*"no es propiedad"*) continue ;; esac
+            printf '%s\n' "$pkg"
+        done < <(printf '%s\n' "$salida" | awk '{print $NF}' | sort -u | head -n 40)
+    } | sort -u
+}
+
+# Verificaciones vs. reparaciones: solo tras una verificación con avisos se
+# propone una remediación sobre paquetes concretos.
+es_verificador() {
+    case "$1" in
+        'dpkg --audit'|'dpkg -V'|'pacman -Qkk'|'rpm -Va --quiet'|'dnf check'|'apk audit'|'zypper --non-interactive verify'|'rpm-ostree status') return 0 ;;
+    esac
+    return 1
+}
+
+comando_remediacion() {
+    local gestor="$1" paquetes="$2"
+    [ -n "$paquetes" ] || return 1
+    case "$gestor" in
+        apt)    printf 'apt-get install --reinstall -y %s' "$paquetes" ;;
+        pacman) printf 'pacman -S %s' "$paquetes" ;;
+        dnf)    printf 'dnf -y reinstall %s' "$paquetes" ;;
+        rpm)
+            if command -v dnf >/dev/null 2>&1; then
+                printf 'dnf -y reinstall %s' "$paquetes"
+            elif command -v zypper >/dev/null 2>&1; then
+                printf 'zypper --non-interactive install --force %s' "$paquetes"
+            else
+                printf 'rpm -Uvh --force %s' "$paquetes"
+            fi
+            ;;
+        zypper) printf 'zypper --non-interactive install --force %s' "$paquetes" ;;
+        *) return 1 ;;
+    esac
+}
+
+# Ejecuta un paso con entorno no interactivo, timeouts, informe completo y
+# salida filtrada. Deja el resultado en PASO_SALIDA / PASO_RC.
+PASO_SALIDA=""
+PASO_RC=0
+ejecutar_paso() {
+    local seg="$1" label="$2" cmd="$3" gestor="$4"
+    local salida rc archivo="" total=0 avisos=0 errores=0 alterados=0 patron
+    patron='advertencia|warning|error:|archivos totales, [1-9][0-9]* archivos alterados|files total, [1-9][0-9]* altered files'
+
+    salida=$(
+        DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a UCF_FORCE_CONFFOLD=1 \
+        u_ejecutar "$seg" bash -c "$cmd" 2>&1
+    )
+    rc=$?
+    PASO_SALIDA="$salida"
+    PASO_RC=$rc
+
+    if [ -n "$salida" ]; then
+        archivo="$REPORT_DIR/${gestor}_$(date '+%Y%m%d_%H%M%S')_$$.log"
+        if printf '%s\n' "$salida" > "$archivo" 2>/dev/null; then
+            chmod 640 "$archivo" 2>/dev/null
+        else
+            archivo=""
+        fi
+        total=$(printf '%s\n' "$salida" | wc -l)
+        avisos=$(printf '%s\n' "$salida" | grep -ciE 'advertencia|warning' 2>/dev/null || true)
+        errores=$(printf '%s\n' "$salida" | grep -ci 'error:' 2>/dev/null || true)
+        alterados=$(printf '%s\n' "$salida" | grep -ciE 'archivos totales, [1-9][0-9]* archivos alterados|files total, [1-9][0-9]* altered files' 2>/dev/null || true)
+        [[ "$avisos" =~ ^[0-9]+$ ]] || avisos=0
+        [[ "$errores" =~ ^[0-9]+$ ]] || errores=0
+        [[ "$alterados" =~ ^[0-9]+$ ]] || alterados=0
+
+        # Los verificadores imprimen cientos de líneas "0 archivos alterados"
+        # que ocultaban los avisos reales: se muestran primero los avisos.
+        if [ $(( avisos + errores + alterados )) -gt 0 ]; then
+            printf '%s\n' "$salida" | grep -iE "$patron" | head -n 12 | sed 's/^/    /'
+        else
+            printf '%s\n' "$salida" | head -n 12 | sed 's/^/    /'
+        fi
+        [ "$total" -gt 12 ] && nota "... $total líneas en total; informe completo: ${archivo:-no se pudo guardar}"
+    fi
+
+    if [ "$rc" -eq 0 ]; then
+        ok "Paso completado: $label"
+        registrar_log "$LOG_INFO" "Paso OK ($gestor): $cmd"
+    elif [ "$rc" -eq 1 ] && [ $(( avisos + errores + alterados )) -gt 0 ]; then
+        pintar "$AMARILLO_BRILLANTE" "⚠ Paso con avisos (código 1): $label"
+        nota "No se ha reparado nada automáticamente; revisa los avisos mostrados."
+        nota "Resumen: $avisos aviso(s), $errores error(es), $alterados paquete(s) con archivos alterados."
+        registrar_log "$LOG_WARN" "Verificación con avisos ($gestor, rc=$rc, avisos=$avisos, errores=$errores, alterados=$alterados): $cmd. Informe: ${archivo:-ninguno}"
+    else
+        alerta "Paso terminó con código $rc: $label"
+        registrar_log "$LOG_ERR" "Paso con código $rc ($gestor): $cmd. Informe: ${archivo:-ninguno}"
+    fi
+    return "$rc"
+}
+
+# Continuación guiada: tras una verificación con avisos, identificar paquetes
+# y ofrecer su reinstalación. Nunca se ejecuta sin confirmación explícita.
+ofrecer_remediacion() {
+    local gestor="$1" salida="$2" paquetes="" cmd=""
+    case "$gestor" in
+        apt)            paquetes=$(extraer_paquetes_deb "$salida") ;;
+        pacman)         paquetes=$(extraer_paquetes_pacman "$salida") ;;
+        dnf|rpm|zypper) paquetes=$(extraer_paquetes_rpm "$salida") ;;
+    esac
+    paquetes=$(printf '%s\n' "$paquetes" | sed '/^$/d' | sort -u | head -n 20 | tr '\n' ' ')
+    paquetes=${paquetes% }
+    if [ -z "$paquetes" ]; then
+        nota "No se han podido identificar paquetes concretos; no se propone reinstalación automática."
+        return 0
+    fi
+
+    cmd=$(comando_remediacion "$gestor" "$paquetes") || return 0
+    echo ""
+    echo -e " ${AZUL_BRILLANTE}Paquetes con incidencias:${RESET} $paquetes"
+    nota "La reinstalación puede sobrescribir configuraciones locales (.pacnew/.pacsave)."
+    nota "Remediación propuesta: $cmd"
+    if confirmar "¿Reinstalar esos paquetes ahora?" N; then
+        registrar_log "$LOG_WARN" "Remediación aceptada ($gestor): $cmd"
+        ejecutar_paso 900 "Reinstalar paquetes con incidencias" "$cmd" "$gestor"
+    else
+        registrar_log "$LOG_INFO" "Remediación propuesta y rechazada ($gestor): $cmd"
+    fi
+}
+
 reparar_gestor() {
     local gestor
     gestor=$(elegir_gestor "${1:-}") || return 1
@@ -614,9 +779,7 @@ reparar_gestor() {
         nota "rpm-ostree es transaccional: no hay lock que retirar ni reparación dpkg/rpm."
     fi
 
-    # Entorno no interactivo solo para los comandos de reparación, nunca para
-    # las confirmaciones del asistente (que se leen desde /dev/tty).
-    local seg label cmd salida rc
+    local seg label cmd
     while IFS='|' read -r seg label cmd; do
         [ -n "$cmd" ] || continue
         echo ""
@@ -626,50 +789,9 @@ reparar_gestor() {
             registrar_log "$LOG_INFO" "Reparación omitida: $label ($gestor)."
             continue
         fi
-        salida=$(
-            DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a UCF_FORCE_CONFFOLD=1 \
-            u_ejecutar "$seg" bash -c "$cmd" 2>&1
-        )
-        rc=$?
-        local archivo="" total=0 avisos=0 errores=0 alterados=0 patron
-        patron='advertencia|warning|error:|archivos totales, [1-9][0-9]* archivos alterados|files total, [1-9][0-9]* altered files'
-        if [ -n "$salida" ]; then
-            archivo="$REPORT_DIR/${gestor}_$(date '+%Y%m%d_%H%M%S')_$$.log"
-            if printf '%s\n' "$salida" > "$archivo" 2>/dev/null; then
-                chmod 640 "$archivo" 2>/dev/null
-            else
-                archivo=""
-            fi
-            total=$(printf '%s\n' "$salida" | wc -l)
-            avisos=$(printf '%s\n' "$salida" | grep -ciE 'advertencia|warning' 2>/dev/null || true)
-            errores=$(printf '%s\n' "$salida" | grep -ci 'error:' 2>/dev/null || true)
-            alterados=$(printf '%s\n' "$salida" | grep -ciE 'archivos totales, [1-9][0-9]* archivos alterados|files total, [1-9][0-9]* altered files' 2>/dev/null || true)
-            [[ "$avisos" =~ ^[0-9]+$ ]] || avisos=0
-            [[ "$errores" =~ ^[0-9]+$ ]] || errores=0
-            [[ "$alterados" =~ ^[0-9]+$ ]] || alterados=0
-
-            # Mostrar primero lo relevante: los comandos de verificación
-            # imprimen cientos de líneas "0 archivos alterados" que ocultaban
-            # los avisos reales y hacían parecer un falso positivo.
-            if [ $(( avisos + errores + alterados )) -gt 0 ]; then
-                printf '%s\n' "$salida" | grep -iE "$patron" | head -n 12 | sed 's/^/    /'
-            else
-                printf '%s\n' "$salida" | head -n 12 | sed 's/^/    /'
-            fi
-            [ "$total" -gt 12 ] && nota "... $total líneas en total; informe completo: ${archivo:-no se pudo guardar}"
-        fi
-
-        if [ "$rc" -eq 0 ]; then
-            ok "Paso completado: $label"
-            registrar_log "$LOG_INFO" "Reparación OK ($gestor): $cmd"
-        elif [ "$rc" -eq 1 ] && [ $(( avisos + errores + alterados )) -gt 0 ]; then
-            pintar "$AMARILLO_BRILLANTE" "⚠ Paso con avisos (código 1): $label"
-            nota "No se ha reparado nada automáticamente; revisa los avisos mostrados."
-            nota "Resumen: $avisos aviso(s), $errores error(es), $alterados paquete(s) con archivos alterados."
-            registrar_log "$LOG_WARN" "Verificación con avisos ($gestor, rc=$rc, avisos=$avisos, errores=$errores, alterados=$alterados): $cmd. Informe: ${archivo:-ninguno}"
-        else
-            alerta "Paso terminó con código $rc: $label"
-            registrar_log "$LOG_ERR" "Reparación con código $rc ($gestor): $cmd. Informe: ${archivo:-ninguno}"
+        ejecutar_paso "$seg" "$label" "$cmd" "$gestor"
+        if [ "$PASO_RC" -ne 0 ] && es_verificador "$cmd"; then
+            ofrecer_remediacion "$gestor" "$PASO_SALIDA"
         fi
     done < <(reparaciones_de "$gestor")
 
@@ -785,12 +907,21 @@ mostrar_ayuda() {
     echo -e "  ${VERDE}--stk-header${RESET}    Uso interno para cabeceras vivas de FZF."
     echo -e "  ${VERDE}--help${RESET}           Muestra esta ayuda."
     echo ""
+    echo -e "${AZUL}Verificación multi-distro (con remediación guiada):${RESET}"
+    echo "  APT/dpkg : dpkg --audit, dpkg -V  → apt-get install --reinstall"
+    echo "  DNF/RPM  : dnf check, rpm -Va     → dnf reinstall"
+    echo "  Pacman   : pacman -Qkk            → pacman -S"
+    echo "  Zypper   : zypper verify, rpm -Va → zypper install --force"
+    echo "  APK      : apk audit              → apk fix"
+    echo "  OSTree   : rpm-ostree status (solo lectura)"
+    echo ""
     echo -e "${AZUL}Reglas de seguridad:${RESET}"
     echo "  1. El lock solo se retira si no hay ningún PID vivo que lo use."
     echo "  2. Nunca se envían señales a procesos en estado D (espera de I/O)."
     echo "  3. Todo paso destructivo pide confirmación; la respuesta por defecto es NO."
     echo "  4. Sin TTY no se ejecuta ninguna acción destructiva."
     echo "  5. rpm-ostree (OSTree) se trata aparte: es transaccional."
+    echo "  6. La reinstalación solo se propone tras detectar paquetes concretos."
     echo ""
     echo -e "${ROJO_BRILLANTE}Requiere root. No reinicia servicios ni el sistema.${RESET}"
 }
