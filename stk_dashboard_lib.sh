@@ -43,10 +43,14 @@ _metrica_color() {
         icono="${AMARILLO_BRILLANTE}⚠${RESET}"
     else
         color="${VERDE_BRILLANTE}"
-        icono="${VERDE_BRILLANTE}${RESET}"
+        icono=""
     fi
 
-    printf '%s%s%s %s' "$color" "$valor" "$sufijo" "$icono"
+    if [ -n "$icono" ]; then
+        printf '%s%s%s %s' "$color" "$valor" "$sufijo" "$icono"
+    else
+        printf '%s%s%s%s' "$color" "$valor" "$sufijo" "$RESET"
+    fi
 }
 
 uptime_legible() {
@@ -88,7 +92,7 @@ mostrar_dashboard_rapido() {
     #   CPU/disco: verde <=60, naranja 61-85, rojo >85
     #   RAM:       verde <=65, naranja 66-85, rojo >85
     #   Temp:      verde <=75, naranja 76-85, rojo >85
-    echo -e " ${AMARILLO}Carga:${RESET} $(_metrica_color "$carga" '%' 60 85)   ${AMARILLO}RAM:${RESET} $(_metrica_color "$ram_pct" '%' 65 85)   ${AMARILLO}Disco:${RESET} $(_metrica_color "$disco" '%' 60 85)   ${AMARILLO}Temp:${RESET} $(_metrica_color "$temp" '°C' 75 85)"
+    echo -e " ${AMARILLO}Carga: ${RESET}$(_metrica_color "$carga" '%' 60 85) ${AMARILLO}RAM:${RESET} $(_metrica_color "$ram_pct" '%' 65 85) ${AMARILLO}Disco:${RESET} $(_metrica_color "$disco" '%' 60 85) ${AMARILLO}Temp:${RESET} $(_metrica_color "$temp" '°C' 75 85)"
 }
 
 mostrar_dashboard_seguridad() {
