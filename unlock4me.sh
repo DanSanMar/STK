@@ -84,13 +84,16 @@ recortar() { stk_recortar "$1" "${2:-50}"; }
 
 #confirmar PREGUNTA [S|N]  -> 0 = aceptado, 1 = rechazado
 confirmar() {
-    local pregunta="${1:-¿Continuar?}" defecto="${2:-N}" respuesta=""
-    if [ "$STK_CAP_TTY" != true ] && [ ! -r /dev/tty ]; then
+    local pregunta="${1:-¿Continuar?}" defecto="${2:-N}" respuesta="" tty_ok=false
+    # `-r /dev/tty` solo mira permisos: con sudo sin terminal de control el
+    # dispositivo existe pero no se puede abrir. Se comprueba abriendo.
+    if : </dev/tty 2>/dev/null; then tty_ok=true; fi
+    if [ "$tty_ok" != true ] && [ ! -t 0 ]; then
         alerta "Sin TTY: se rechaza la acción «$pregunta»."
         return 1
     fi
     printf '%b' "${AMARILLO}➤ ${pregunta} [$( [ "$defecto" = S ] && echo 'S/n' || echo 's/N' )]: ${RESET}" >&2
-    if [ -r /dev/tty ]; then
+    if [ "$tty_ok" = true ]; then
         IFS= read -r respuesta </dev/tty || respuesta=""
     else
         IFS= read -r respuesta || respuesta=""
@@ -904,6 +907,7 @@ mostrar_ayuda() {
     echo -e "${AMARILLO}Uso:${RESET} bash $0 [OPCIÓN]"
     echo ""
     echo -e "  ${VERDE}--diagnostico${RESET}  Solo lectura: imprime qué está bloqueado y sale."
+    echo -e "  ${VERDE}--reparar${RESET}       Solo la acción de reparar/verificar el gestor (sin desbloqueo)."
     echo -e "  ${VERDE}--stk-header${RESET}    Uso interno para cabeceras vivas de FZF."
     echo -e "  ${VERDE}--help${RESET}           Muestra esta ayuda."
     echo ""
@@ -995,6 +999,12 @@ punto_entrada() {
             detectar_gestores
             diagnosticar
             return 0
+            ;;
+        --reparar)
+            registrar_log "$LOG_INFO" "Reparación de gestor solicitada desde STK."
+            detectar_gestores
+            reparar_gestor "${2:-}"
+            return $?
             ;;
     esac
 
