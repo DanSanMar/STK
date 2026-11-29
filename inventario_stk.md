@@ -2,7 +2,7 @@
 
 **Archivo principal:** `stk.sh`
 **Versión:** `V="7.1.2"` · marcador visual del nuevo ciclo: `System Tool Kit` en el marco del menú
-**Fuente de verdad histórica:** `stk2.sh` (intacto, no se modifica)
+**Ejecutable oficial:** `stk.sh` (único punto de entrada; `stk2.sh` se retiró del repositorio)
 **Funciones top-level:** 80 = 57 en `stk.sh` + 18 en `stk_ui_lib.sh` + 5 en `stk_menu_lib.sh`
 **Líneas:** `stk.sh` 3292 · `stk_ui_lib.sh` 344 · `stk_menu_lib.sh` 335 · `stk_auto_lib.sh` 1328
 
@@ -19,8 +19,7 @@
 | `stk_menu_lib.sh` | Los cinco submenús, extraídos de `menu()` | No (ídem) |
 | `stk_header.sh` | Compatibilidad de terminal/TTY/fzf, `stk_limpiar`, `stk_fzf_ejecutar`, `stk_avisar`, `stk_diagnostico` | No |
 | `stk_auto_lib.sh` | Modo automático y actualización manual: lock, preflight, snapshot, actualización (auto/manual configurable), limpieza, auditoría, servicios | No |
-| `verificar_stk.sh` | Comprobación estática sin root: sintaxis, paridad, bloques, estilo e integridad de `stk2.sh` | No |
-| `stk2.sh` | Versión original, **nunca se modifica** | Sí |
+| `verificar_stk.sh` | Comprobación estática sin root: sintaxis, bloques, estilo y duplicados de `stk.sh` y sus librerías | No |
 | `stk_cron.sh`, `stop4me.sh`, `dash4me.sh` | Herramientas independientes (aún con estilo propio) | Según cada una |
 
 `stk.sh` carga las librerías **después** de `stk_header.sh` para que sus definiciones de
@@ -127,10 +126,10 @@ bash -n stk.sh stk_ui_lib.sh stk_menu_lib.sh verificar_stk.sh
 ./verificar_stk.sh
 ```
 
-`verificar_stk.sh` comprueba: sintaxis de los cuatro archivos, hash de `stk2.sh`,
-78/78 funciones originales presentes, sin duplicados, 5 bloques + `5.4`, sin huecos
-de 3+ líneas vacías, sin comentarios huérfanos, `↩ Volver` uniforme, sin llamadas
-directas a `fzf`, sin `set -e`/`set -u` y espacio final en cero.
+`verificar_stk.sh` comprueba: sintaxis de `stk.sh` y sus librerías, sin funciones
+duplicadas, 5 bloques + `5.4`, sin huecos de 3+ líneas vacías, sin comentarios
+huérfanos, `↩ Volver` uniforme, sin llamadas directas a `fzf`, sin `set -e`/`set -u`
+y espacio final en cero.
 
 **Prueba de humo segura:** `bash stk.sh -v` como usuario normal (el check de root
 termina antes de modificar el sistema).
@@ -160,4 +159,4 @@ termina antes de modificar el sistema).
 | `47f0234` | Extraer UI y submenús a librerías compartidas |
 | `fd630e7` | Quitar espacios finales heredados de `stk.sh` y `stk_ui_lib.sh` |
 
-`inventario_stk2.sh.md` se conserva como referencia histórica de la fuente original.
+El inventario de la fuente original (`inventario_stk2.sh.md`) se retiró del repositorio junto con `stk2.sh`; `stk.sh` es la única fuente de verdad.

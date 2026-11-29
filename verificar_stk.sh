@@ -1,14 +1,12 @@
 #!/bin/bash
 # Verificador estático de stk.sh y sus librerías. No requiere root y NO
-# ejecuta el script: solo comprueba sintaxis, paridad, bloques, estilo e
-# integridad de stk2.sh. Uso: ./verificar_stk.sh
+# ejecuta el script: solo comprueba sintaxis, bloques, estilo y duplicados.
+# Uso: ./verificar_stk.sh
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STK="$DIR/stk.sh"
-REF="$DIR/stk2.sh"
 UI_LIB="$DIR/stk_ui_lib.sh"
 MENU_LIB="$DIR/stk_menu_lib.sh"
-HASH_REF="0f58edd5f53835fb201f6b8fcbfb6c4c86b697bda3a030499beea65d70e285d7"
 
 fallos=0
 ok()    { echo "[OK]     $1"; }
@@ -30,7 +28,7 @@ for lib in "$UI_LIB" "$MENU_LIB"; do
 done
 
 # 1. Sintaxis de todos los archivos
-for f in "${TODOS[@]}" "$REF"; do
+for f in "${TODOS[@]}"; do
     if bash -n "$f" 2>/dev/null; then
         ok "bash -n $(basename "$f")"
     else
@@ -38,30 +36,11 @@ for f in "${TODOS[@]}" "$REF"; do
     fi
 done
 
-# 2. stk2.sh intacto
-if [ -r "$REF" ]; then
-    actual=$(sha256sum "$REF" | awk '{print $1}')
-    if [ "$actual" = "$HASH_REF" ]; then
-        ok "stk2.sh intacto"
-    else
-        mal "stk2.sh ha cambiado (hash $actual)"
-    fi
-fi
-
-# 3. Funciones: ninguna original perdida y sin duplicados en el conjunto
-if [ -r "$REF" ]; then
-    ref_funcs=$(grep -oE '^[A-Za-z_][A-Za-z0-9_]*\(\)' "$REF" | sort)
-    stk_funcs=$(cat "${TODOS[@]}" | grep -oE '^[A-Za-z_][A-Za-z0-9_]*\(\)' | sort)
-    perdidas=$(comm -23 <(echo "$ref_funcs") <(echo "$stk_funcs"))
-    if [ -z "$perdidas" ]; then
-        ok "funciones originales presentes ($(echo "$ref_funcs" | wc -l)/$(echo "$ref_funcs" | wc -l))"
-    else
-        mal "faltan funciones: $(echo "$perdidas" | tr '\n' ' ')"
-    fi
-    dup=$(echo "$stk_funcs" | uniq -d)
-    [ -z "$dup" ] && ok "sin funciones duplicadas" || mal "funciones duplicadas: $dup"
-    echo "[INFO]   total de funciones: $(echo "$stk_funcs" | wc -l)"
-fi
+# 2. Funciones sin duplicados en el conjunto actual
+stk_funcs=$(cat "${TODOS[@]}" | grep -oE '^[A-Za-z_][A-Za-z0-9_]*\(\)' | sort)
+dup=$(echo "$stk_funcs" | uniq -d)
+[ -z "$dup" ] && ok "sin funciones duplicadas" || mal "funciones duplicadas: $dup"
+echo "[INFO]   total de funciones: $(echo "$stk_funcs" | wc -l)"
 
 # 4. Estructura de bloques (solo en stk.sh)
 bloques=$(grep -cE '^# [1-5]\. ' "$STK")
@@ -127,7 +106,7 @@ for f in "${EXTERNOS[@]}"; do
                          || aviso "$(basename "$f") redefine: $(echo "$colisiones" | tr '\n' ' ')"
 done
 
-# Informativo: whitespace heredado de stk2.sh
+# Informativo: espacio final heredado
 finales=$(cat "${TODOS[@]}" | grep -c '[[:blank:]]$')
 aviso "líneas con espacio final (heredadas): $finales"
 

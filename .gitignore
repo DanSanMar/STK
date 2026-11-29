@@ -19,5 +19,6 @@ Obsoletos_pruebas/
 # Archivos de agentes (no se versionan)
 AGENTS.md
 
-# copia version antigua unificada
+# copia version antigua unificada y su inventario (solo local)
 stk2.sh
+inventario_stk2.sh.md

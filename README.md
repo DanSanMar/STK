@@ -4,7 +4,7 @@
 <img width="500" height="300" alt="STK Banner" src="https://github.com/DanSanMar/STK/blob/main/img/Pasted%20Image.png" />
 
 <!-- ETIQUETAS ESENCIALES -->
-![Version](https://img.shields.io/badge/versión-7.1.24-blue?style=flat-square&logo=github)
+![Version](https://img.shields.io/badge/versión-7.1.25-blue?style=flat-square&logo=github)
 ![Estado](https://img.shields.io/badge/estado-En%20Desarrollo-yellow?style=flat-square&logo=github)
 ![Linux](https://img.shields.io/badge/plataforma-Linux-success?style=flat-square&logo=linux)
 ![Bash](https://img.shields.io/badge/bash-4.0+-brightgreen?style=flat-square&logo=gnu-bash)
@@ -13,7 +13,7 @@
 ![GitHub stars](https://img.shields.io/github/stars/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 ![GitHub last commit](https://img.shields.io/github/last-commit/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 
-# 🛠️ STK - System Tool Kit (v7.1.24)
+# 🛠️ STK - System Tool Kit (v7.1.25)
 
 </div>
 
@@ -83,8 +83,8 @@ El script lee las variables de `/etc/os-release` con lógica de caída escalonad
 * **Sin TTY o sin fzf:** los menús pasan a un menú textual con `select`; en cron o redirecciones se devuelve un fallo controlado en lugar de un error de fzf.
 * **Aislamiento:** `FZF_DEFAULT_OPTS` se vacía en los menús de STK para que la configuración del usuario no provoque conflictos.
 * **Rutas y logs:** el directorio temporal se elige entre `TMPDIR`, `XDG_RUNTIME_DIR`, `/run/user/$UID`, `/tmp` y `/dev/shm`; si `/var/log` no es escribible se redirige la bitácora a `$HOME/.local/state/stk/`.
-* **Cobertura:** la capa la usan `stk2.sh` y todos los módulos; **todas** las selecciones FZF pasan por `stk_fzf_ejecutar` (salvo el reintento mínimo interno de emergencia).
-* **Diagnóstico:** `./stk2.sh --diagnostico` (o `-d`) imprime todo el estado detectado sin arrancar menús. Las pruebas están en `tests/compat.sh`.
+* **Cobertura:** la capa la usan `stk.sh` y todos los módulos; **todas** las selecciones FZF pasan por `stk_fzf_ejecutar` (salvo el reintento mínimo interno de emergencia).
+* **Diagnóstico:** `./stk.sh --diagnostico` (o `-d`) imprime todo el estado detectado sin arrancar menús. Las pruebas están en `tests/compat.sh`.
 ---
 
 ## 🛡️ Medidas de Seguridad y Fiabilidad
@@ -166,7 +166,7 @@ El script lee las variables de `/etc/os-release` con lógica de caída escalonad
     ```
 2.  **Ejecuta el script con privilegios:**
     ```bash
-    sudo ./stk2.sh
+    sudo ./stk.sh
     ```
 
 ### 🧊 Entornos inmutables (Fedora Silverblue / Kinoite / COSMIC Atomic)
@@ -175,7 +175,7 @@ STK detecta automáticamente los sistemas basados en OSTree (`/run/ostree-booted
 `rpm-ostree` en lugar de `dnf` para instalar las dependencias. La pregunta de siempre
 (`s` instalar automáticamente / `i` ver instrucciones / `n` continuar) sigue funcionando.
 
-Si ya has clonado STK, ejecuta `sudo ./stk2.sh` y elige `s` cuando falten herramientas.
+Si ya has clonado STK, ejecuta `sudo ./stk.sh` y elige `s` cuando falten herramientas.
 
 - Si `rpm-ostree` puede aplicar los paquetes en vivo, STK continúa sin reiniciar.
 - Si no, prepara una nueva capa y te pide reiniciar. Después del reinicio, vuelve a ejecutar STK.
@@ -189,7 +189,7 @@ Si ya has clonado STK, ejecuta `sudo ./stk2.sh` y elige `s` cuando falten herram
   **Distrobox** de Fedora.
 - El módulo `stop4me.sh` instala UFW con `rpm-ostree` cuando no está presente. En Fedora,
   recuerda que `firewalld` puede estar activo y entrar en conflicto con UFW.
-- `stk_cron.sh` necesita `cronie`; instálalo con `stk2.sh` o con
+- `stk_cron.sh` necesita `cronie`; instálalo con `stk.sh` o con
   `sudo rpm-ostree install --idempotent --allow-inactive cronie`. Para las notificaciones de
   escritorio se usa `notify-send` (`libnotify`), que suele venir ya instalado en el escritorio.
   Si no las quieres, desactívalas desde **Tareas Automáticas → 5. Notificaciones**.
@@ -198,7 +198,11 @@ Si ya has clonado STK, ejecuta `sudo ./stk2.sh` y elige `s` cuando falten herram
 
 ## 📝 Registro de Cambios
 
-### 📝 v7.1.24 (Actual)
+### 📝 v7.1.25 (Actual)
+* **Un solo ejecutable:** `stk.sh` es ahora el punto de entrada oficial del proyecto. Se retira `stk2.sh` del repositorio (se mantiene solo como copia local, ignorada por Git) y se actualizan todas las referencias del README a `sudo ./stk.sh` y `./stk.sh --diagnostico`.
+* **Documentación y verificación:** `verificar_stk.sh` ya no exige el hash de `stk2.sh` y comprueba únicamente `stk.sh` y sus librerías. El inventario histórico de `stk2.sh` también se retira del repositorio.
+
+### 📝 v7.1.24
 * **Detección de gestor robusta:** Si un módulo anterior dejó `Package=apt` en el entorno, `stk_detectar_gestor` ahora comprueba que el binario exista (`apt-get`, `dnf`, `pacman`, `zypper`, `apk`) antes de conservarlo; si no existe, vuelve a detectar. Evita que en Arch se ejecute `apt-get` y falle con «No existe el fichero o el directorio».
 
 ### 📝 v7.1.23
@@ -288,7 +292,7 @@ Si ya has clonado STK, ejecuta `sudo ./stk2.sh` y elige `s` cuando falten herram
 * **Nuevo módulo `unlock4me.sh` (UNLOCK4ME):** Desbloqueo guiado y multi-distro de gestores de paquetes. Flujo: diagnóstico en solo lectura → espera → `SIGTERM` → `SIGKILL` (solo si TERM falla y se confirma) → retirada de locks huérfanos → reparación por gestor → verificación. Usa `stk_header.sh`, bitácora central y menús FZF con fallback textual.
 * **Seguridad:** El lock nunca se retira con un PID vivo; jamás se señalizan procesos en estado D/I/Z/X; PID 1 y el propio módulo quedan fuera; `rpm-ostree` se trata como transacción aparte; sin TTY no se ejecuta nada destructivo. Cada acción crítica se registra con `LOG_WARN`/`LOG_ERR`.
 * **Integración:** Nueva opción **Mantenimiento → 5. Desbloqueo guiado de gestores** (Volver pasa a 6), wrapper `ejecutar_unlock4me()` y flag `-U, --unlock`. El preflight del modo auto añade una pista hacia UNLOCK4ME cuando el gestor sigue bloqueado, sin auto-reparar.
-* **No incluido (a propósito):** No reinicia servicios ni el sistema; no modifica `stk2.sh`.
+* **No incluido (a propósito):** No reinicia servicios ni el sistema; no modifica `stk.sh`.
 
 ### 📝 v7.1.2
 * **Corrección de cuelgues en actualización manual:** Los comandos de gestores/Flatpak/Snap en modo manual se ejecutan con `</dev/null` y timeouts, evitando bloqueos por prompts inesperados (caso reportado: Flatpak en Arch).
@@ -332,12 +336,12 @@ Si ya has clonado STK, ejecuta `sudo ./stk2.sh` y elige `s` cuando falten herram
 * **Discos:** Inventario `lsblk`, tipo SSD/HDD/NVMe y bus, salud SMART (`smartctl`) y NVMe (`nvme smart-log`) con veredictos explicados (sectores reasignados/pendientes, temperatura, vida restante, errores, autotest), capacidad e inodos, rendimiento desde `/proc/diskstats`, capas LVM/mdadm/Btrfs/ZFS/LUKS/swap y temperatura.
 * **Seguridad:** Solo lectura: no lanza auto-tests, scrubs ni reparaciones. No exige root (degrada a `N/D` con nota). Si faltan `smartctl`/`nvme-cli`, pregunta `s/N` antes de instalar con el gestor nativo; sin TTY nunca instala.
 * **Interacción:** Teclas `[f]` explorar con preview en árbol, `[d]` top de espacio por directorios y archivos grandes con `timeout`, `[r]` refrescar, `[i]` informe en `/var/log/hard4me/` y `[q]` salir.
-* **Integración:** Nueva opción **Monitorización → 4. Análisis de Disco (HARD4ME)**, flag `-D, --disk` y `ejecutar_hard4me()` en `stk2.sh`.
+* **Integración:** Nueva opción **Monitorización → 4. Análisis de Disco (HARD4ME)**, flag `-D, --disk` y `ejecutar_hard4me()` en `stk.sh`.
 
 ### 📝 v6.6.5
 * **Seguridad:** La limpieza del Modo Auto pasa a ser segura y transparente: solo cachés, logs (7 días) y miniaturas. Fuera del auto se eliminaron `install -f -y` y `autoremove --purge -y`; la papelera y el `autoremove` viven en la limpieza completa con confirmación.
 * **Informe:** Se eliminan `last_auto.json` y `auto_history.jsonl` y la dependencia de `jq` en el informe. El resumen incorpora preflight, incidencias de actualización, kernel pendiente y `needrestart`; todos los avisos se registran ahora en la bitácora.
-* **Unificación:** Nueva `stk_auto_lib.sh` con una sola implementación de lock, preflight, snapshot, actualización, limpieza, auditoría y servicios para `stk2.sh` y el wrapper del cron, con umbrales y lock compartidos.
+* **Unificación:** Nueva `stk_auto_lib.sh` con una sola implementación de lock, preflight, snapshot, actualización, limpieza, auditoría y servicios para `stk.sh` y el wrapper del cron, con umbrales y lock compartidos.
 * **Notificaciones:** El wrapper del cron ya no instala `libnotify`, lee el último bloque completo del resumen (antes se perdían los resultados) y envía por DBus con `runuser`/`sudo -u` sin depender de `DISPLAY`.
 * **Bitácora:** La rotación conserva el historial en `LOG_FILE.1` en lugar de vaciar el archivo.
 
