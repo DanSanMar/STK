@@ -1,7 +1,7 @@
 ﻿<div align="center">
 
 <!-- BANNER PRINCIPAL -->
-<img width="500" height="300" alt="STK Banner" src="https://github.com/DanSanMar/STK/blob/main/img/Pasted%20Image.png" />
+<img width="500" height="300" alt="STK Banner" src="https://github.com/DanSanMar/STK/blob/main/img/1.png" />
 
 <!-- ETIQUETAS ESENCIALES -->
 ![Version](https://img.shields.io/badge/versión-7.1.25-blue?style=flat-square&logo=github)
@@ -114,7 +114,7 @@ El script lee las variables de `/etc/os-release` con lógica de caída escalonad
 * **Monitor de Disco (HARD4ME v1.2):** Salud SMART/NVMe con veredicto explicado, capacidad e inodos, rendimiento por dispositivo, capas (LVM/RAID/Btrfs/ZFS/LUKS/swap), temperatura y top de espacio bajo demanda. Usa la cabecera compartida `stk_header.sh` y un dashboard adaptable a terminales estrechas. Solo lectura; si faltan `smartctl`/`nvme` pregunta antes de instalar y puede degradar a `N/D` sin root. Se accede desde **Información → 3. Disco y almacenamiento** o con `-D, --disk`.
 
 <div align="center">
-<img width="500" height="300" alt="Información STK" src="https://github.com/user-attachments/assets/2725cd00-bcd5-4e7a-b3db-23a2a7a6da94" />
+<img width="500" height="300" alt="Información STK" src="https://github.com/DanSanMar/STK/blob/main/img/2.png" />
 </div>
 
 ### 📦 Gestión de Software
@@ -130,7 +130,7 @@ El script lee las variables de `/etc/os-release` con lógica de caída escalonad
 * **Control de Systemd:** Explorador visual de servicios del sistema (activos, fallidos o búsqueda manual) con acciones para iniciar, detener, reiniciar y revisar la bitácora con `journalctl`.
 
 <div align="center">
-  <img width="500" height="300" alt="Administración STK" src="https://github.com/user-attachments/assets/c6d49f8c-6827-4d8f-b43b-417d2200395e" />
+  <img width="500" height="300" alt="Administración STK" src="https://github.com/DanSanMar/STK/blob/main/img/3.png" />
 </div>
 
 ### 🧹 Mantenimiento, Tareas y Copias de Seguridad
@@ -152,7 +152,7 @@ El script lee las variables de `/etc/os-release` con lógica de caída escalonad
 
 
 <div align="center">
-   <img width="500" height="300" alt="image" src="https://github.com/user-attachments/assets/723ff72c-16ce-4cc6-8bf8-7ffa3b35522c" />
+   <img width="500" height="300" alt="image" src="https://github.com/DanSanMar/STK/blob/main/img/4.png" />
    </div>
 
 ---
@@ -195,6 +195,10 @@ Si ya has clonado STK, ejecuta `sudo ./stk.sh` y elige `s` cuando falten herrami
   Si no las quieres, desactívalas desde **Tareas Automáticas → 5. Notificaciones**.
 
 ---
+
+<div align="center">
+   <img width="500" height="300" alt="image" src="https://github.com/DanSanMar/STK/blob/main/img/5.png" />
+   </div>
 
 ## 📝 Registro de Cambios
 
