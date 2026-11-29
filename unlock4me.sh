@@ -49,6 +49,14 @@ LOG_INFO="INFO"
 LOG_WARN="WARN"
 LOG_ERR="ERROR"
 
+# Informes completos de los pasos de reparación/verificación.
+REPORT_DIR="/var/log/unlock4me"
+mkdir -p "$REPORT_DIR" 2>/dev/null || true
+if [ ! -w "$REPORT_DIR" ]; then
+    REPORT_DIR="${HOME:-/tmp}/.local/state/stk/unlock4me"
+    mkdir -p "$REPORT_DIR" 2>/dev/null || true
+fi
+
 registrar_log() {
     local nivel="${1:-INFO}" mensaje="${2:-}" fecha
     fecha=$(date '+%Y-%m-%d %H:%M:%S')
@@ -623,15 +631,45 @@ reparar_gestor() {
             u_ejecutar "$seg" bash -c "$cmd" 2>&1
         )
         rc=$?
+        local archivo="" total=0 avisos=0 errores=0 alterados=0 patron
+        patron='advertencia|warning|error:|archivos totales, [1-9][0-9]* archivos alterados|files total, [1-9][0-9]* altered files'
         if [ -n "$salida" ]; then
-            printf '%s\n' "$salida" | head -n 40 | sed 's/^/    /'
+            archivo="$REPORT_DIR/${gestor}_$(date '+%Y%m%d_%H%M%S')_$$.log"
+            if printf '%s\n' "$salida" > "$archivo" 2>/dev/null; then
+                chmod 640 "$archivo" 2>/dev/null
+            else
+                archivo=""
+            fi
+            total=$(printf '%s\n' "$salida" | wc -l)
+            avisos=$(printf '%s\n' "$salida" | grep -ciE 'advertencia|warning' 2>/dev/null || true)
+            errores=$(printf '%s\n' "$salida" | grep -ci 'error:' 2>/dev/null || true)
+            alterados=$(printf '%s\n' "$salida" | grep -ciE 'archivos totales, [1-9][0-9]* archivos alterados|files total, [1-9][0-9]* altered files' 2>/dev/null || true)
+            [[ "$avisos" =~ ^[0-9]+$ ]] || avisos=0
+            [[ "$errores" =~ ^[0-9]+$ ]] || errores=0
+            [[ "$alterados" =~ ^[0-9]+$ ]] || alterados=0
+
+            # Mostrar primero lo relevante: los comandos de verificación
+            # imprimen cientos de líneas "0 archivos alterados" que ocultaban
+            # los avisos reales y hacían parecer un falso positivo.
+            if [ $(( avisos + errores + alterados )) -gt 0 ]; then
+                printf '%s\n' "$salida" | grep -iE "$patron" | head -n 12 | sed 's/^/    /'
+            else
+                printf '%s\n' "$salida" | head -n 12 | sed 's/^/    /'
+            fi
+            [ "$total" -gt 12 ] && nota "... $total líneas en total; informe completo: ${archivo:-no se pudo guardar}"
         fi
+
         if [ "$rc" -eq 0 ]; then
             ok "Paso completado: $label"
             registrar_log "$LOG_INFO" "Reparación OK ($gestor): $cmd"
+        elif [ "$rc" -eq 1 ] && [ $(( avisos + errores + alterados )) -gt 0 ]; then
+            pintar "$AMARILLO_BRILLANTE" "⚠ Paso con avisos (código 1): $label"
+            nota "No se ha reparado nada automáticamente; revisa los avisos mostrados."
+            nota "Resumen: $avisos aviso(s), $errores error(es), $alterados paquete(s) con archivos alterados."
+            registrar_log "$LOG_WARN" "Verificación con avisos ($gestor, rc=$rc, avisos=$avisos, errores=$errores, alterados=$alterados): $cmd. Informe: ${archivo:-ninguno}"
         else
             alerta "Paso terminó con código $rc: $label"
-            registrar_log "$LOG_ERR" "Reparación con código $rc ($gestor): $cmd"
+            registrar_log "$LOG_ERR" "Reparación con código $rc ($gestor): $cmd. Informe: ${archivo:-ninguno}"
         fi
     done < <(reparaciones_de "$gestor")
 

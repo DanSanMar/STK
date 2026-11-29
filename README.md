@@ -4,7 +4,7 @@
 <img width="500" height="300" alt="STK Banner" src="https://github.com/DanSanMar/STK/blob/main/img/Pasted%20Image.png" />
 
 <!-- ETIQUETAS ESENCIALES -->
-![Version](https://img.shields.io/badge/versión-7.1.3-blue?style=flat-square&logo=github)
+![Version](https://img.shields.io/badge/versión-7.1.4-blue?style=flat-square&logo=github)
 ![Estado](https://img.shields.io/badge/estado-En%20Desarrollo-yellow?style=flat-square&logo=github)
 ![Linux](https://img.shields.io/badge/plataforma-Linux-success?style=flat-square&logo=linux)
 ![Bash](https://img.shields.io/badge/bash-4.0+-brightgreen?style=flat-square&logo=gnu-bash)
@@ -13,7 +13,7 @@
 ![GitHub stars](https://img.shields.io/github/stars/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 ![GitHub last commit](https://img.shields.io/github/last-commit/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 
-# 🛠️ STK - System Tool Kit (v7.1.3)
+# 🛠️ STK - System Tool Kit (v7.1.4)
 
 </div>
 
@@ -128,7 +128,7 @@ El script lee las variables de `/etc/os-release` con lógica de caída escalonad
 </div>
 
 ### 🧹 Mantenimiento, Tareas y Copias de Seguridad
-* **Desbloqueo guiado de gestores (UNLOCK4ME):** Cuando `apt`/dpkg, `dnf`, `pacman`, `zypper`, `apk` o `rpm-ostree` quedan bloqueados, muestra un asistente paso a paso con la cabecera compartida de STK: diagnóstico (procesos, locks, usuario, estado y tiempo), espera de 60 s, `TERM` → `KILL` con confirmación `s/N`, retirada de locks huérfanos, reparación específica del gestor (`dpkg --configure -a`, `apt-get -f install`, `dnf check`, `rpm --rebuilddb`, `pacman -Qkk`, `zypper verify`, `apk fix`) y verificación final. Requiere root; sin TTY solo informa. Todo queda en la bitácora. Se accede desde **Mantenimiento → 5. Desbloqueo guiado de gestores** o con `-U, --unlock`.
+* **Desbloqueo guiado de gestores (UNLOCK4ME):** Cuando `apt`/dpkg, `dnf`, `pacman`, `zypper`, `apk` o `rpm-ostree` quedan bloqueados, muestra un asistente paso a paso con la cabecera compartida de STK: diagnóstico (procesos, locks, usuario, estado y tiempo), espera de 60 s, `TERM` → `KILL` con confirmación `s/N`, retirada de locks huérfanos, reparación específica del gestor (`dpkg --configure -a`, `apt-get -f install`, `dnf check`, `rpm --rebuilddb`, `pacman -Qkk`, `zypper verify`, `apk fix`) y verificación final. Los informes completos de cada paso se guardan en `/var/log/unlock4me/`. Requiere root; sin TTY solo informa. Todo queda en la bitácora. Se accede desde **Mantenimiento → 5. Desbloqueo guiado de gestores** o con `-U, --unlock`.
 * **Limpieza segura (modo auto):** Solo cachés del gestor, logs del journal con más de 7 días y miniaturas sin uso; no desinstala paquetes ni toca papeleras ni archivos personales. Muestra siempre lo que va a hacer.
 * **Limpieza completa (menú / `-c`):** Añade `autoremove` (sin `--purge`), paquetes huérfanos y vaciado de papeleras, este último con confirmación explícita e irreversible.
 * **Motor COPY4ME & Backups:** 
@@ -192,7 +192,11 @@ Si ya has clonado STK, ejecuta `sudo ./stk2.sh` y elige `s` cuando falten herram
 
 ## 📝 Registro de Cambios
 
-### 📝 v7.1.3 (Actual)
+### 📝 v7.1.4 (Actual)
+* **UNLOCK4ME: salida de verificaciones legible.** Los comandos como `pacman -Qkk` imprimen cientos de líneas «0 archivos alterados» que ocultaban los avisos reales; ahora se filtran y muestran primero las líneas de `advertencia`/`error`/archivos alterados, con un resumen de conteos y la ruta del informe completo en `/var/log/unlock4me/` (o `$HOME/.local/state/stk/unlock4me/`).
+* **Código de salida correctamente interpretado:** un `rc=1` con avisos se informa como *«paso con avisos»* (`LOG_WARN`) en lugar de un error genérico; no se aplica ninguna reparación automática.
+
+### 📝 v7.1.3
 * **Nuevo módulo `unlock4me.sh` (UNLOCK4ME):** Desbloqueo guiado y multi-distro de gestores de paquetes. Flujo: diagnóstico en solo lectura → espera → `SIGTERM` → `SIGKILL` (solo si TERM falla y se confirma) → retirada de locks huérfanos → reparación por gestor → verificación. Usa `stk_header.sh`, bitácora central y menús FZF con fallback textual.
 * **Seguridad:** El lock nunca se retira con un PID vivo; jamás se señalizan procesos en estado D/I/Z/X; PID 1 y el propio módulo quedan fuera; `rpm-ostree` se trata como transacción aparte; sin TTY no se ejecuta nada destructivo. Cada acción crítica se registra con `LOG_WARN`/`LOG_ERR`.
 * **Integración:** Nueva opción **Mantenimiento → 5. Desbloqueo guiado de gestores** (Volver pasa a 6), wrapper `ejecutar_unlock4me()` y flag `-U, --unlock`. El preflight del modo auto añade una pista hacia UNLOCK4ME cuando el gestor sigue bloqueado, sin auto-reparar.
