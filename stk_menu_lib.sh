@@ -191,6 +191,15 @@ menu_software() {
                     printf "\033[32mUso:\033[0m Control profesional para equipo personal o servidor.\n"
                     ;;
                 2)
+                    printf "\033[1;36m🔓 DESBLOQUEO GUIADO DE GESTORES\033[0m\n\n"
+                    printf "Cuando apt/dpkg, dnf, pacman, zypper, apk o rpm-ostree quedan bloqueados.\n\n"
+                    printf "\033[33mIncluye:\033[0m\n"
+                    printf "  • Diagnóstico y verificación de integridad multi-distro\n"
+                    printf "  • Reinicio guiado: TERM, KILL, lock huérfano y reparación\n"
+                    printf "  • Reinstalación guiada de paquetes con incidencias\n\n"
+                    printf "\033[32mUso:\033[0m UNLOCK4ME, antes de actualizar o instalar. Requiere root.\n"
+                    ;;
+                3)
                     printf "\033[1;36m📦 GESTIONAR PROGRAMAS\033[0m\n\n"
                     printf "Instalación y desinstalación de software.\n\n"
                     printf "\033[33mIncluye:\033[0m\n"
@@ -199,17 +208,18 @@ menu_software() {
                     printf "  • Desinstalar un paquete existente\n\n"
                     printf "\033[32mUso:\033[0m Elige el modo que mejor encaje.\n"
                     ;;
-                3)
+                4)
                     printf "\033[1;36m↩ VOLVER\033[0m\n\n"
                     printf "Regresa al menú principal.\n"
                     ;;
             esac'
-        accion=$(echo -e "1. 🔄 Actualización manual profesional\n2. 📦 Gestionar programas\n3. ↩ Volver" | \
+        accion=$(echo -e "1. 🔄 Actualización manual profesional\n2. 🔓 Desbloqueo guiado de gestores (UNLOCK4ME)\n3. 📦 Gestionar programas\n4. ↩ Volver" | \
             stk_fzf preview "Seleccione" "SOFTWARE Y ACTUALIZACIONES" "$preview_soft")
         if [[ $? -ne 0 || "$accion" == *"Volver"* ]]; then break; fi
         case ${accion%%.*} in
             1) Actualizar_sistema ;;
-            2)
+            2) ejecutar_unlock4me ;;
+            3)
                 # Instalador por categorías + gestión rápida por nombre.
                 while true; do
                     stk_limpiar

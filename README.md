@@ -4,7 +4,7 @@
 <img width="500" height="300" alt="STK Banner" src="https://github.com/DanSanMar/STK/blob/main/img/Pasted%20Image.png" />
 
 <!-- ETIQUETAS ESENCIALES -->
-![Version](https://img.shields.io/badge/versión-7.1.5-blue?style=flat-square&logo=github)
+![Version](https://img.shields.io/badge/versión-7.1.6-blue?style=flat-square&logo=github)
 ![Estado](https://img.shields.io/badge/estado-En%20Desarrollo-yellow?style=flat-square&logo=github)
 ![Linux](https://img.shields.io/badge/plataforma-Linux-success?style=flat-square&logo=linux)
 ![Bash](https://img.shields.io/badge/bash-4.0+-brightgreen?style=flat-square&logo=gnu-bash)
@@ -13,7 +13,7 @@
 ![GitHub stars](https://img.shields.io/github/stars/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 ![GitHub last commit](https://img.shields.io/github/last-commit/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 
-# 🛠️ STK - System Tool Kit (v7.1.5)
+# 🛠️ STK - System Tool Kit (v7.1.6)
 
 </div>
 
@@ -40,6 +40,7 @@
 * **Mejoras de la v.6.6.6:** `hard4me.sh`, dashboard de monitorización del disco con salud SMART/NVMe, veredictos interpretados, capacidad e inodos, rendimiento, capas (LVM/RAID/Btrfs/ZFS/LUKS/swap) y temperatura. Solo lectura, sin exigir root, con instalación de dependencias bajo pregunta.
 * **Mejoras de la v.6.6.7:** `hard4me.sh` v1.1 adopta la cabecera compartida `stk_header.sh` (la misma que `install4me`), con modos completo/normal/compacto y FZF unificado; la búsqueda de directorios usa rutas seguras con `du -x` y `timeout`, y el dashboard se adapta a terminales estrechas sin desbordes.
 * **Corrección de la v.6.6.8:** El explorador `[f]` de `hard4me` v1.2 vuelve a mostrar la cabecera (`stk_header` + `stk_header_cmd`), perdida al migrar; con un solo disco muestra el detalle directamente en lugar de un FZF inútil.
+* **Mejoras de la v.7.1.6 en UNLOCK4ME:** Acceso directo también desde **Software y actualizaciones → 2. Desbloqueo guiado de gestores**, antes de actualizar o instalar. «Gestionar programas» pasa a ser la opción 3 y «Volver» la 4; el acceso desde **Mantenimiento → 5** y el flag `-U, --unlock` se mantienen.
 * **Mejoras de la v.7.1.5 en UNLOCK4ME:** La verificación de integridad se extiende a todos los gestores —`dpkg --audit` + `dpkg -V` (APT), `dnf check` + `rpm -Va` (DNF/RPM), `pacman -Qkk`, `zypper verify` + `rpm -Va`, `apk audit` y `rpm-ostree status`— y, cuando detecta paquetes concretos con incidencias, **continúa con una remediación guiada** (`apt-get install --reinstall`, `dnf -y reinstall`, `pacman -S`, `zypper install --force`), siempre con confirmación `s/N` y aviso de posible sobrescritura de configuración.
 * **Nuevo en la v.7.1.3: UNLOCK4ME.** Desbloqueo guiado, multi-distro y explicativo para gestores bloqueados (`apt`/dpkg, `dnf`/RPM, `pacman`, `zypper`, `apk` y `rpm-ostree`). Diagnostica en solo lectura, espera, propone `SIGTERM` → `SIGKILL` confirmados, retira locks **solo si no hay PID vivo**, repara según gestor y verifica. Nunca mata procesos en estado D, no reinicia servicios ni el sistema. Se accede desde **Mantenimiento → 5. Desbloqueo guiado de gestores** o con `-U, --unlock`; el modo auto y el cron solo muestran una pista informativa, nunca desbloquean por su cuenta.
 * **Dashboard de redes locales (LOCALSCAN4ME v1.1):** Descubre **todas** las redes IPv4 activas (no solo la interfaz por defecto), las separa en físicas/virtuales (Docker, VPN, puentes) y permite elegir todas, solo las físicas, una concreta, un CIDR manual o **auditar un host directamente sin inventariar la red**. Avisa antes de barridos muy grandes (más de 4096 direcciones). Inventario unificado con deduplicación por IP (ARP; `nmap -sn` como respaldo, incluidos hosts sin MAC), resumen por red/fabricante, perfiles por host (identificación, exposición, higiene, TLS) y un **barrido de toda la red** que lista hosts con puertos abiertos y marca servicios sensibles **con la IP de cada host**. Reintenta `nmap -sS` con `-sT` si no hay `CAP_NET_RAW` y muestra el progreso en vivo en el barrido. Enfoque de auditor interno: solo lectura, redes propias o autorizadas. Se integra en **Información → Red e interfaces**, junto a la información de red ya existente. `nmap` es obligatorio; `arp-scan` y `fzf` son opcionales (hay fallback a `nmap -sn` y menús de texto) y se instalan bajo pregunta con el gestor nativo (o `rpm-ostree`). Usa `stk_header.sh` (el logo también se muestra como header de FZF) y el log central con etiqueta `[LOCALSCAN4ME]`.
@@ -129,7 +130,7 @@ El script lee las variables de `/etc/os-release` con lógica de caída escalonad
 </div>
 
 ### 🧹 Mantenimiento, Tareas y Copias de Seguridad
-* **Desbloqueo guiado de gestores (UNLOCK4ME):** Cuando `apt`/dpkg, `dnf`, `pacman`, `zypper`, `apk` o `rpm-ostree` quedan bloqueados, muestra un asistente paso a paso con la cabecera compartida de STK: diagnóstico (procesos, locks, usuario, estado y tiempo), espera de 60 s, `TERM` → `KILL` con confirmación `s/N`, retirada de locks huérfanos, reparación específica del gestor (`dpkg --configure -a`, `apt-get -f install`, `dnf check`, `rpm --rebuilddb`, `pacman -Qkk`, `zypper verify`, `apk fix`) y verificación final. Tras una verificación con avisos identifica los paquetes implicados y ofrece reinstalarlos de forma guiada. Los informes completos de cada paso se guardan en `/var/log/unlock4me/`. Requiere root; sin TTY solo informa. Todo queda en la bitácora. Se accede desde **Mantenimiento → 5. Desbloqueo guiado de gestores** o con `-U, --unlock`.
+* **Desbloqueo guiado de gestores (UNLOCK4ME):** Cuando `apt`/dpkg, `dnf`, `pacman`, `zypper`, `apk` o `rpm-ostree` quedan bloqueados, muestra un asistente paso a paso con la cabecera compartida de STK: diagnóstico (procesos, locks, usuario, estado y tiempo), espera de 60 s, `TERM` → `KILL` con confirmación `s/N`, retirada de locks huérfanos, reparación específica del gestor (`dpkg --configure -a`, `apt-get -f install`, `dnf check`, `rpm --rebuilddb`, `pacman -Qkk`, `zypper verify`, `apk fix`) y verificación final. Tras una verificación con avisos identifica los paquetes implicados y ofrece reinstalarlos de forma guiada. Los informes completos de cada paso se guardan en `/var/log/unlock4me/`. Requiere root; sin TTY solo informa. Todo queda en la bitácora. Se accede desde **Software y actualizaciones → 2**, desde **Mantenimiento → 5. Desbloqueo guiado de gestores** o con `-U, --unlock`.
 * **Limpieza segura (modo auto):** Solo cachés del gestor, logs del journal con más de 7 días y miniaturas sin uso; no desinstala paquetes ni toca papeleras ni archivos personales. Muestra siempre lo que va a hacer.
 * **Limpieza completa (menú / `-c`):** Añade `autoremove` (sin `--purge`), paquetes huérfanos y vaciado de papeleras, este último con confirmación explícita e irreversible.
 * **Motor COPY4ME & Backups:** 
@@ -193,7 +194,10 @@ Si ya has clonado STK, ejecuta `sudo ./stk2.sh` y elige `s` cuando falten herram
 
 ## 📝 Registro de Cambios
 
-### 📝 v7.1.5 (Actual)
+### 📝 v7.1.6 (Actual)
+* **Nuevo acceso a UNLOCK4ME:** `Software y actualizaciones → 2. Desbloqueo guiado de gestores`, con preview explicativo, para desbloquear y verificar antes de actualizar o instalar. Se reordena el submenú (`Gestionar programas` → 3, `Volver` → 4) y se mantiene el acceso desde `Mantenimiento → 5` y el flag `-U, --unlock`.
+
+### 📝 v7.1.5
 * **Remediación guiada tras la verificación:** Cuando `dpkg -V`, `rpm -Va`, `pacman -Qkk` o `apk audit` encuentran incidencias, UNLOCK4ME extrae los paquetes afectados (deduciendo el nombre desde rutas de archivo cuando es necesario) y propone una reinstalación concreta: `apt-get install --reinstall -y`, `dnf -y reinstall`, `pacman -S` o `zypper --non-interactive install --force`. Nunca se ejecuta sin confirmación y se avisa de la posible sobrescritura de `.pacnew`/`.pacsave`.
 * **Cobertura multi-distro:** Añadida verificación de integridad de archivos en APT (`dpkg -V`) y en DNF/Zypper (`rpm -Va`), además de la auditoría de APK (`apk audit`); DNF, RPM y Zypper comparten el mismo análisis y las mismas reglas de remediación.
 * **Refactorización:** La ejecución de pasos (timeout, entorno no interactivo, filtrado de avisos, informe completo y bitácora) se centralizó en `ejecutar_paso`, reutilizado por reparaciones y remediaciones.
