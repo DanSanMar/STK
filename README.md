@@ -4,7 +4,7 @@
 <img width="500" height="300" alt="STK Banner" src="https://github.com/DanSanMar/STK/blob/main/img/Pasted%20Image.png" />
 
 <!-- ETIQUETAS ESENCIALES -->
-![Version](https://img.shields.io/badge/versión-7.1.2-blue?style=flat-square&logo=github)
+![Version](https://img.shields.io/badge/versión-7.1.3-blue?style=flat-square&logo=github)
 ![Estado](https://img.shields.io/badge/estado-En%20Desarrollo-yellow?style=flat-square&logo=github)
 ![Linux](https://img.shields.io/badge/plataforma-Linux-success?style=flat-square&logo=linux)
 ![Bash](https://img.shields.io/badge/bash-4.0+-brightgreen?style=flat-square&logo=gnu-bash)
@@ -13,7 +13,7 @@
 ![GitHub stars](https://img.shields.io/github/stars/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 ![GitHub last commit](https://img.shields.io/github/last-commit/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 
-# 🛠️ STK - System Tool Kit (v7.1.2)
+# 🛠️ STK - System Tool Kit (v7.1.3)
 
 </div>
 
@@ -40,6 +40,7 @@
 * **Mejoras de la v.6.6.6:** `hard4me.sh`, dashboard de monitorización del disco con salud SMART/NVMe, veredictos interpretados, capacidad e inodos, rendimiento, capas (LVM/RAID/Btrfs/ZFS/LUKS/swap) y temperatura. Solo lectura, sin exigir root, con instalación de dependencias bajo pregunta.
 * **Mejoras de la v.6.6.7:** `hard4me.sh` v1.1 adopta la cabecera compartida `stk_header.sh` (la misma que `install4me`), con modos completo/normal/compacto y FZF unificado; la búsqueda de directorios usa rutas seguras con `du -x` y `timeout`, y el dashboard se adapta a terminales estrechas sin desbordes.
 * **Corrección de la v.6.6.8:** El explorador `[f]` de `hard4me` v1.2 vuelve a mostrar la cabecera (`stk_header` + `stk_header_cmd`), perdida al migrar; con un solo disco muestra el detalle directamente en lugar de un FZF inútil.
+* **Nuevo en la v.7.1.3: UNLOCK4ME.** Desbloqueo guiado, multi-distro y explicativo para gestores bloqueados (`apt`/dpkg, `dnf`/RPM, `pacman`, `zypper`, `apk` y `rpm-ostree`). Diagnostica en solo lectura, espera, propone `SIGTERM` → `SIGKILL` confirmados, retira locks **solo si no hay PID vivo**, repara según gestor y verifica. Nunca mata procesos en estado D, no reinicia servicios ni el sistema. Se accede desde **Mantenimiento → 5. Desbloqueo guiado de gestores** o con `-U, --unlock`; el modo auto y el cron solo muestran una pista informativa, nunca desbloquean por su cuenta.
 * **Dashboard de redes locales (LOCALSCAN4ME v1.1):** Descubre **todas** las redes IPv4 activas (no solo la interfaz por defecto), las separa en físicas/virtuales (Docker, VPN, puentes) y permite elegir todas, solo las físicas, una concreta, un CIDR manual o **auditar un host directamente sin inventariar la red**. Avisa antes de barridos muy grandes (más de 4096 direcciones). Inventario unificado con deduplicación por IP (ARP; `nmap -sn` como respaldo, incluidos hosts sin MAC), resumen por red/fabricante, perfiles por host (identificación, exposición, higiene, TLS) y un **barrido de toda la red** que lista hosts con puertos abiertos y marca servicios sensibles **con la IP de cada host**. Reintenta `nmap -sS` con `-sT` si no hay `CAP_NET_RAW` y muestra el progreso en vivo en el barrido. Enfoque de auditor interno: solo lectura, redes propias o autorizadas. Se integra en **Información → Red e interfaces**, junto a la información de red ya existente. `nmap` es obligatorio; `arp-scan` y `fzf` son opcionales (hay fallback a `nmap -sn` y menús de texto) y se instalan bajo pregunta con el gestor nativo (o `rpm-ostree`). Usa `stk_header.sh` (el logo también se muestra como header de FZF) y el log central con etiqueta `[LOCALSCAN4ME]`.
 * **Compatibilidad (fase 1):** Nueva capa de degradación elegante en `stk_header.sh`: sanea `TERM` desconocido (Ghostty, Kitty, tmux…), detecta la versión real de `fzf` antes de usar sockets UNIX (`--listen` requiere ≥ 0.66), retira opciones no soportadas, ignora `FZF_DEFAULT_OPTS` en los menús, sustituye `clear`/`tput` por secuencias ANSI y ofrece menú textual sin TTY. Avisos deduplicados, resumen al salir y flag `-d, --diagnostico`.
 * **Compatibilidad (fase 2):** Todos los módulos (`hard4me`, `jobs4me`, `dash4me`, `proc4me`, `stop4me`, `stk_cron`, `install4me`, `localscan4me`) cargan la capa, sustituyen `clear`/`tput` por los equivalentes ANSI y enrutan sus menús FZF por `stk_fzf_ejecutar`, heredando los fallbacks.
@@ -127,6 +128,7 @@ El script lee las variables de `/etc/os-release` con lógica de caída escalonad
 </div>
 
 ### 🧹 Mantenimiento, Tareas y Copias de Seguridad
+* **Desbloqueo guiado de gestores (UNLOCK4ME):** Cuando `apt`/dpkg, `dnf`, `pacman`, `zypper`, `apk` o `rpm-ostree` quedan bloqueados, muestra un asistente paso a paso con la cabecera compartida de STK: diagnóstico (procesos, locks, usuario, estado y tiempo), espera de 60 s, `TERM` → `KILL` con confirmación `s/N`, retirada de locks huérfanos, reparación específica del gestor (`dpkg --configure -a`, `apt-get -f install`, `dnf check`, `rpm --rebuilddb`, `pacman -Qkk`, `zypper verify`, `apk fix`) y verificación final. Requiere root; sin TTY solo informa. Todo queda en la bitácora. Se accede desde **Mantenimiento → 5. Desbloqueo guiado de gestores** o con `-U, --unlock`.
 * **Limpieza segura (modo auto):** Solo cachés del gestor, logs del journal con más de 7 días y miniaturas sin uso; no desinstala paquetes ni toca papeleras ni archivos personales. Muestra siempre lo que va a hacer.
 * **Limpieza completa (menú / `-c`):** Añade `autoremove` (sin `--purge`), paquetes huérfanos y vaciado de papeleras, este último con confirmación explícita e irreversible.
 * **Motor COPY4ME & Backups:** 
@@ -190,7 +192,13 @@ Si ya has clonado STK, ejecuta `sudo ./stk2.sh` y elige `s` cuando falten herram
 
 ## 📝 Registro de Cambios
 
-### 📝 v7.1.2 (Actual)
+### 📝 v7.1.3 (Actual)
+* **Nuevo módulo `unlock4me.sh` (UNLOCK4ME):** Desbloqueo guiado y multi-distro de gestores de paquetes. Flujo: diagnóstico en solo lectura → espera → `SIGTERM` → `SIGKILL` (solo si TERM falla y se confirma) → retirada de locks huérfanos → reparación por gestor → verificación. Usa `stk_header.sh`, bitácora central y menús FZF con fallback textual.
+* **Seguridad:** El lock nunca se retira con un PID vivo; jamás se señalizan procesos en estado D/I/Z/X; PID 1 y el propio módulo quedan fuera; `rpm-ostree` se trata como transacción aparte; sin TTY no se ejecuta nada destructivo. Cada acción crítica se registra con `LOG_WARN`/`LOG_ERR`.
+* **Integración:** Nueva opción **Mantenimiento → 5. Desbloqueo guiado de gestores** (Volver pasa a 6), wrapper `ejecutar_unlock4me()` y flag `-U, --unlock`. El preflight del modo auto añade una pista hacia UNLOCK4ME cuando el gestor sigue bloqueado, sin auto-reparar.
+* **No incluido (a propósito):** No reinicia servicios ni el sistema; no modifica `stk2.sh`.
+
+### 📝 v7.1.2
 * **Corrección de cuelgues en actualización manual:** Los comandos de gestores/Flatpak/Snap en modo manual se ejecutan con `</dev/null` y timeouts, evitando bloqueos por prompts inesperados (caso reportado: Flatpak en Arch).
 
 ### 📝 v7.1.1

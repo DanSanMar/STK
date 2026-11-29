@@ -318,11 +318,23 @@ menu_mantenimiento() {
                     printf "\033[32mUso:\033[0m Depurar menús o ejecutar STK por soporte.\n"
                     ;;
                 5)
+                    printf "\033[1;36m🔓 DESBLOQUEO GUIADO DE GESTORES\033[0m\n\n"
+                    printf "Cuando apt/dpkg, dnf, pacman, zypper, apk o rpm-ostree quedan bloqueados.\n\n"
+                    printf "\033[33mHace (siempre con confirmación s/N):\033[0m\n"
+                    printf "  • Diagnostica procesos, locks, estado y usuario (solo lectura)\n"
+                    printf "  • Espera hasta 60 s y propone TERM -> KILL si hace falta\n"
+                    printf "  • Retira locks SOLO si no hay ningún PID vivo\n"
+                    printf "  • Repara según gestor (dpkg --configure -a, apt-get -f install, ...)\n"
+                    printf "  • Verifica y registra todo en la bitácora\n\n"
+                    printf "\033[31mNo hace:\033[0m matar procesos en estado D, reiniciar servicios ni reiniciar el equipo.\n\n"
+                    printf "\033[32mUso:\033[0m UNLOCK4ME, guiado y multi-distro. Requiere root.\n"
+                    ;;
+                6)
                     printf "\033[1;36m↩ VOLVER\033[0m\n\n"
                     printf "Regresa al menú principal.\n"
                     ;;
             esac'
-        accion=$(echo -e "1. 🧹 Limpieza auto\n2. ✋ Limpieza manual\n3. 🔄 Rotar logs\n4. 🔧 Diagnóstico de STK\n5. ↩ Volver" | \
+        accion=$(echo -e "1. 🧹 Limpieza auto\n2. ✋ Limpieza manual\n3. 🔄 Rotar logs\n4. 🔧 Diagnóstico de STK\n5. 🔓 Desbloqueo guiado de gestores\n6. ↩ Volver" | \
             stk_fzf preview "Seleccione" "MANTENIMIENTO" "$preview_mant")
         if [[ $? -ne 0 || "$accion" == *"Volver"* ]]; then break; fi
         case ${accion%%.*} in
@@ -330,6 +342,7 @@ menu_mantenimiento() {
             2) stk_limpieza_manual_menu ;;
             3) rotar_logs ;;
             4) stk_limpiar; mostrar_logo; stk_diagnostico; stk_volver_menu ;;
+            5) ejecutar_unlock4me ;;
         esac
     done
 }

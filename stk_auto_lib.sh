@@ -295,7 +295,7 @@ stk_preflight() {
             fi
         done
         [ "$PRE_GESTOR_LIBRE" = false ] && \
-            PRE_AVISOS+=("Gestor de paquetes bloqueado: se omite la actualización")
+            PRE_AVISOS+=("Gestor de paquetes bloqueado: se omite la actualización. Desbloquea de forma guiada con STK → MANTENIMIENTO → Desbloqueo guiado de gestores (UNLOCK4ME) o 'sudo stk.sh -U'. El modo auto nunca mata procesos por su cuenta.")
     fi
 
     local bat cap estado
