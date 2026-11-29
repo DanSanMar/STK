@@ -57,5 +57,16 @@ salida_remed=$(ofrecer_remediacion pacman 'advertencia: electron43: x' 2>&1)
 case "$salida_remed" in *EJECUTADO*) executa=si ;; *) executa=no ;; esac
 check "remediacion rechazada no se ejecuta" "$executa" "no"
 
+printf '=== verificaciones sin confirmacion ===\n'
+stk_limpiar() { :; }
+stk_header() { :; }
+confirmar() { printf 'CONFIRMADO\n'; return 1; }
+ejecutar_paso() { printf 'PASO:%s\n' "$3"; PASO_RC=0; PASO_SALIDA=''; }
+salida_repar=$(reparar_gestor pacman 2>&1)
+case "$salida_repar" in *CONFIRMADO*) p=si ;; *) p=no ;; esac
+check "verificacion no pide confirmacion" "$p" "no"
+case "$salida_repar" in *'pacman -Qkk'*) p=si ;; *) p=no ;; esac
+check "verificacion se ejecuta" "$p" "si"
+
 printf '\nResultado: %s\n' "$([ "$falla" -eq 0 ] && echo OK || echo FALLIDO)"
 exit "$falla"

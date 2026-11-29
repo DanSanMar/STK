@@ -502,7 +502,7 @@ reparar_gestor() {
     stk_limpiar
     stk_header
     echo -e " ${MAGENTA}--- REPARACIÓN: ${GESTOR_NOMBRE[$gestor]:-$gestor} ---${RESET}"
-    echo -e " ${GRIS_CLARO}Cada comando se propone por separado. Nada se ejecuta sin tu 's'.${RESET}"
+    echo -e " ${GRIS_CLARO}Las verificaciones (solo lectura) se ejecutan directamente; las reparaciones piden 's'.${RESET}"
     [ "$gestor" = "rpm-ostree" ] && nota "rpm-ostree es transaccional: no hay lock ni reparación dpkg/rpm."
 
     local seg label cmd
@@ -511,7 +511,11 @@ reparar_gestor() {
         echo ""
         echo -e " ${AZUL_BRILLANTE}➤ $label${RESET}"
         nota "Comando: $cmd  (timeout ${seg}s)"
-        if ! confirmar "¿Ejecutar este paso?" N; then
+        # Las verificaciones no modifican nada: se lanzan sin preguntar.
+        # Las reparaciones sí requieren confirmación explícita.
+        if es_verificador "$cmd"; then
+            nota "Verificación de solo lectura: se ejecuta directamente."
+        elif ! confirmar "¿Ejecutar este paso?" N; then
             registrar_log "$LOG_INFO" "Paso omitido: $label ($gestor)."
             continue
         fi
@@ -542,6 +546,9 @@ mostrar_ayuda() {
     echo ""
     echo -e "${AMARILLO}Si faltan desc/files en /var/lib/pacman/local, se ofrece una reparación"
     echo -e "guiada de la DB local (copia + retirada de la entrada + reinstalación).${RESET}"
+    echo ""
+    echo -e "${VERDE}Las verificaciones se ejecutan sin preguntar (solo lectura)."
+    echo -e "Las reparaciones y reinstalaciones sí piden confirmación s/N.${RESET}"
     echo ""
     echo -e "${ROJO_BRILLANTE}Requiere root. No desbloquea, no reinicia servicios ni el sistema.${RESET}"
 }
