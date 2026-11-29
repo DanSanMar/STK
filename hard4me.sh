@@ -30,8 +30,8 @@ fi
 STK_UI_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)/stk_ui_lib.sh"
 [ -r "$STK_UI_LIB" ] && source "$STK_UI_LIB"
 
-V="${STK_VERSION:-7.0.0}"
-ver="v ${STK_VERSION:-7.0.0} · HARD4ME"
+V="${STK_VERSION:-7.1.0}"
+ver="v ${STK_VERSION:-7.1.0} · HARD4ME"
 STK_MODULO="HARD4ME"
 stk_init "HARD4ME" "$V" "DISK HEALTH MONITOR"
 

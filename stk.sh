@@ -137,7 +137,7 @@ _metrica_color() {
         icono="${AMARILLO_BRILLANTE}⚠${RESET}"
     else
         color="${VERDE_BRILLANTE}"
-        icono="${VERDE_BRILLANTE}✔${RESET}"
+        icono="${VERDE_BRILLANTE}${RESET}"
     fi
 
     printf '%s%s%s %s' "$color" "$valor" "$sufijo" "$icono"
@@ -174,7 +174,7 @@ mostrar_dashboard_rapido() {
     #   CPU/disco: verde <=60, naranja 61-85, rojo >85
     #   RAM:       verde <=65, naranja 66-85, rojo >85
     #   Temp:      verde <=75, naranja 76-85, rojo >85
-    echo -e " ${AMARILLO}Carga:${RESET} $(_metrica_color "$carga" '%' 60 85)   ${AMARILLO}RAM:${RESET} $(_metrica_color "$ram_pct" '%' 65 85)   ${AMARILLO}Disco /:${RESET} $(_metrica_color "$disco" '%' 60 85)   ${AMARILLO}Temp:${RESET} $(_metrica_color "$temp" '°C' 75 85)"
+    echo -e " ${AMARILLO}Carga:${RESET} $(_metrica_color "$carga" '%' 60 85)   ${AMARILLO}RAM:${RESET} $(_metrica_color "$ram_pct" '%' 65 85)   ${AMARILLO}Disco:${RESET} $(_metrica_color "$disco" '%' 60 85)   ${AMARILLO}Temp:${RESET} $(_metrica_color "$temp" '°C' 75 85)"
 }
 
 # ==============================================================================
@@ -855,7 +855,7 @@ mostrar_dashboard_seguridad() {
         if salida_fallos=$(systemctl list-units --state=failed --no-legend --plain 2>/dev/null); then
             n_fallos=$(printf '%s\n' "$salida_fallos" | awk 'NF {n++} END {print n+0}')
             if [ "$n_fallos" -eq 0 ]; then
-                fallos="${ok}✔${RESET}"
+                fallos="${ok}ok${RESET}"
             else
                 fallos="${bad}⚠ ${n_fallos} fallidos${RESET}"
             fi
@@ -868,7 +868,7 @@ mostrar_dashboard_seguridad() {
 
     # Firewall: UFW, firewalld, nftables o iptables
     if comprobar_firewall; then
-        fw="${ok}✔${RESET}"
+        fw="${ok}ok${RESET}"
     elif command -v ufw &>/dev/null || command -v firewall-cmd &>/dev/null \
         || command -v nft &>/dev/null || command -v iptables &>/dev/null; then
         fw="${bad}⚠${RESET}"
@@ -884,7 +884,7 @@ mostrar_dashboard_seguridad() {
     fi
     [ "$ssh_activo" = false ] && pgrep -x sshd >/dev/null 2>&1 && ssh_activo=true
     if [ "$ssh_activo" = true ]; then
-        ssh="${ok}✔${RESET}"
+        ssh="${ok}ok${RESET}"
     else
         ssh="${bad}⚠${RESET}"
     fi
@@ -900,7 +900,7 @@ mostrar_dashboard_seguridad() {
     fi
 
     if [ "$hay_ruta" = true ] && comprobar_salida_internet; then
-        red="${ok}✔${RESET}"
+        red="${ok}ok${RESET}"
     else
         red="${bad}⚠ sin red${RESET}"
     fi
