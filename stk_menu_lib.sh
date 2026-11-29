@@ -293,7 +293,7 @@ menu_administracion() {
         esac
     done
 }
-# --- SUBMENÚ MANTENIMIENTO (solo acciones; las consultas están en Información) ---
+# --- SUBMENÚ HERRAMIENTAS (solo acciones; las consultas están en Información) ---
 menu_mantenimiento() {
     while true; do
         stk_limpiar
@@ -355,7 +355,7 @@ menu_mantenimiento() {
                     ;;
             esac'
         accion=$(echo -e "1. 🧹 Limpieza auto\n2. ✋ Limpieza manual\n3. 🔄 Rotar logs\n4. 🔧 Diagnóstico de STK\n5. 🔓 Desbloqueo guiado de gestores\n6. ↩ Volver" | \
-            stk_fzf preview "Seleccione" "MANTENIMIENTO" "$preview_mant")
+            stk_fzf preview "Seleccione" "HERRAMIENTAS" "$preview_mant")
         if [[ $? -ne 0 || "$accion" == *"Volver"* ]]; then break; fi
         case ${accion%%.*} in
             1) stk_limpiar; mostrar_logo; stk_limpieza completa; stk_volver_menu ;;

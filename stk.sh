@@ -3184,7 +3184,7 @@ opciones="0. 🤖 | MODO AUTO         | Update, limpieza, auditoría y servicios
 
             1) ejecutar_dash4me ;;            # --- DASHBOARD (enlace directo) ---
 
-            2) auditoria_seguridad ;;          # --- AUDITORÍA RÁPIDA (enlace directo) ---
+            2) auditoria_seguridad ;;          # --- AUDITORÍA (enlace directo) ---
 
             3) menu_informacion ;;
 
