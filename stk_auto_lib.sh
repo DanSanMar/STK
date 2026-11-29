@@ -743,11 +743,11 @@ stk_actualizar_manual() {
     if [ "${IMMUTABLE:-false}" = true ]; then
         if [ "$dry_run" = true ]; then
             pintar "$VERDE" "Comprobando actualización disponible (RPM-OSTREE, simulación)..."
-            "${TMO_UPG[@]}" rpm-ostree upgrade --check 9>&-
+            "${TMO_UPG[@]}" rpm-ostree upgrade --check </dev/null 9>&-
             rc=$?
         else
             pintar "$VERDE" "Actualizando la imagen del sistema (RPM-OSTREE)..."
-            "${TMO_UPG[@]}" rpm-ostree upgrade 9>&-
+            "${TMO_UPG[@]}" rpm-ostree upgrade </dev/null 9>&-
             rc=$?
             [ "$rc" -eq 0 ] && pintar "$AMARILLO" "🔄 Reinicia el sistema para aplicar la nueva imagen."
         fi
@@ -755,16 +755,16 @@ stk_actualizar_manual() {
         case "${Package:-unknown}" in
             apt)
                 pintar "$VERDE" "Actualizando repositorios (APT)..."
-                "${TMO_UP[@]}" apt-get update -y "${APT_NET_OPTS[@]}" 9>&-
+                "${TMO_UP[@]}" apt-get update -y "${APT_NET_OPTS[@]}" </dev/null 9>&-
                 rc=$?
                 if [ "$rc" -eq 0 ]; then
                     if [ "$dry_run" = true ]; then
                         pintar "$VERDE" "Simulando $metodo (APT, sin cambios)..."
-                        "${TMO_UPG[@]}" apt-get -s "$metodo" "${APT_NET_OPTS[@]}" 9>&-
+                        "${TMO_UPG[@]}" apt-get -s "$metodo" "${APT_NET_OPTS[@]}" </dev/null 9>&-
                         rc=$?
                     else
                         pintar "$VERDE" "Aplicando $metodo (APT)..."
-                        "${TMO_UPG[@]}" apt-get "$metodo" "${APT_NET_OPTS[@]}" 9>&-
+                        "${TMO_UPG[@]}" apt-get "$metodo" "${APT_NET_OPTS[@]}" </dev/null 9>&-
                         rc=$?
                     fi
                 fi
@@ -784,7 +784,7 @@ stk_actualizar_manual() {
                             ;;
                     esac
                     if [[ "${hacer_reparar:-n}" =~ ^[sS]$ ]]; then
-                        "${TMO_DPKG[@]}" dpkg --configure -a 9>&-
+                        "${TMO_DPKG[@]}" dpkg --configure -a </dev/null 9>&-
                         local estado_reparacion=$?
                         if [ "$estado_reparacion" -ne 0 ]; then
                             pintar "$AMARILLO" "⚠️ La reparación con dpkg terminó con errores (código $estado_reparacion)."
@@ -799,46 +799,46 @@ stk_actualizar_manual() {
                 if [ "$dry_run" = false ] && [ "$do_autoremove" = true ]; then
                     echo ""
                     pintar "$AZUL" "🧹 Eliminando paquetes huérfanos (APT autoremove)..."
-                    "${TMO_EXTRA[@]}" apt-get autoremove -y 9>&-
+                    "${TMO_EXTRA[@]}" apt-get autoremove -y </dev/null 9>&-
                 fi
                 if [ "$dry_run" = false ] && [ "$do_cache" = true ]; then
                     echo ""
                     pintar "$AZUL" "🧹 Limpiando caché APT..."
-                    "${TMO_EXTRA[@]}" apt-get autoclean -y 9>&-
+                    "${TMO_EXTRA[@]}" apt-get autoclean -y </dev/null 9>&-
                 fi
                 ;;
             dnf)
                 if [ "$dry_run" = true ]; then
                     pintar "$VERDE" "Simulando actualización (DNF, sin cambios)..."
-                    "${TMO_UPG[@]}" dnf upgrade --refresh --assumeno 9>&-
+                    "${TMO_UPG[@]}" dnf upgrade --refresh --assumeno </dev/null 9>&-
                     rc=$?
                     [ "$rc" -eq 1 ] && rc=0  # assumeno: salida 1 cuando hay cambios pendientes
                 else
                     pintar "$VERDE" "Actualizando sistema (DNF)..."
-                    "${TMO_UPG[@]}" dnf upgrade --refresh -y 9>&-
+                    "${TMO_UPG[@]}" dnf upgrade --refresh -y </dev/null 9>&-
                     rc=$?
                 fi
                 if [ "$dry_run" = false ] && [ "$rc" -eq 0 ] && [ "$do_autoremove" = true ]; then
                     echo ""
                     pintar "$AZUL" "🧹 Eliminando paquetes huérfanos (DNF autoremove)..."
-                    "${TMO_EXTRA[@]}" dnf autoremove -y 9>&-
+                    "${TMO_EXTRA[@]}" dnf autoremove -y </dev/null 9>&-
                 fi
                 if [ "$dry_run" = false ] && [ "$do_cache" = true ]; then
                     echo ""
                     pintar "$AZUL" "🧹 Limpiando caché DNF..."
-                    "${TMO_EXTRA[@]}" dnf clean packages 9>&-
+                    "${TMO_EXTRA[@]}" dnf clean packages </dev/null 9>&-
                 fi
                 ;;
             pacman)
                 if [ "$dry_run" = true ]; then
                     pintar "$VERDE" "Comprobando actualizaciones (PACMAN, sin cambios)..."
-                    "${TMO_UP[@]}" pacman -Sy 9>&-
-                    "${TMO_UPG[@]}" pacman -Qu 9>&-
+                    "${TMO_UP[@]}" pacman -Sy --noconfirm </dev/null 9>&-
+                    "${TMO_UPG[@]}" pacman -Qu </dev/null 9>&-
                     rc=$?
                     [ "$rc" -eq 1 ] && rc=0  # sin paquetes pendientes
                 else
                     pintar "$VERDE" "Sincronizando repositorios y sistema (PACMAN)..."
-                    "${TMO_UPG[@]}" pacman -Syu --noconfirm 9>&-
+                    "${TMO_UPG[@]}" pacman -Syu --noconfirm </dev/null 9>&-
                     rc=$?
                 fi
                 if [ "$dry_run" = false ] && [ "$rc" -eq 0 ] && [ "$do_autoremove" = true ]; then
@@ -847,55 +847,55 @@ stk_actualizar_manual() {
                     if [ ${#huerfanos[@]} -gt 0 ]; then
                         echo ""
                         pintar "$AZUL" "🧹 Eliminando huérfanos (PACMAN)..."
-                        "${TMO_EXTRA[@]}" pacman -Rns --noconfirm "${huerfanos[@]}" 9>&-
+                        "${TMO_EXTRA[@]}" pacman -Rns --noconfirm "${huerfanos[@]}" </dev/null 9>&-
                     fi
                 fi
                 if [ "$dry_run" = false ] && [ "$do_cache" = true ]; then
                     echo ""
                     pintar "$AZUL" "🧹 Limpiando caché PACMAN..."
-                    "${TMO_EXTRA[@]}" pacman -Sc --noconfirm 9>&-
+                    "${TMO_EXTRA[@]}" pacman -Sc --noconfirm </dev/null 9>&-
                 fi
                 ;;
             zypper)
                 pintar "$VERDE" "Refrescando repositorios (ZYPPER)..."
-                "${TMO_UP[@]}" zypper refresh 9>&-
+                "${TMO_UP[@]}" zypper refresh </dev/null 9>&-
                 rc=$?
                 if [ "$rc" -eq 0 ]; then
                     if [ "$dry_run" = true ]; then
                         pintar "$VERDE" "Simulando actualización (ZYPPER, sin cambios)..."
-                        "${TMO_UPG[@]}" zypper --non-interactive update --dry-run 9>&-
+                        "${TMO_UPG[@]}" zypper --non-interactive update --dry-run </dev/null 9>&-
                         rc=$?
                     else
                         pintar "$VERDE" "Actualizando sistema (ZYPPER)..."
-                        "${TMO_UPG[@]}" zypper --non-interactive update 9>&-
+                        "${TMO_UPG[@]}" zypper --non-interactive update </dev/null 9>&-
                         rc=$?
                     fi
                 fi
                 if [ "$dry_run" = false ] && [ "$do_cache" = true ]; then
                     echo ""
                     pintar "$AZUL" "🧹 Limpiando caché ZYPPER..."
-                    "${TMO_EXTRA[@]}" zypper clean --all 9>&-
+                    "${TMO_EXTRA[@]}" zypper clean --all </dev/null 9>&-
                 fi
                 ;;
             apk)
                 pintar "$VERDE" "Actualizando índices (APK)..."
-                "${TMO_UP[@]}" apk update 9>&-
+                "${TMO_UP[@]}" apk update </dev/null 9>&-
                 rc=$?
                 if [ "$rc" -eq 0 ]; then
                     if [ "$dry_run" = true ]; then
                         pintar "$VERDE" "Simulando actualización (APK, sin cambios)..."
-                        "${TMO_UPG[@]}" apk upgrade --simulate 9>&-
+                        "${TMO_UPG[@]}" apk upgrade --simulate </dev/null 9>&-
                         rc=$?
                     else
                         pintar "$VERDE" "Actualizando sistema (APK)..."
-                        "${TMO_UPG[@]}" apk upgrade 9>&-
+                        "${TMO_UPG[@]}" apk upgrade </dev/null 9>&-
                         rc=$?
                     fi
                 fi
                 if [ "$dry_run" = false ] && [ "$do_cache" = true ]; then
                     echo ""
                     pintar "$AZUL" "🧹 Limpiando caché APK..."
-                    "${TMO_EXTRA[@]}" apk cache clean 9>&-
+                    "${TMO_EXTRA[@]}" apk cache clean </dev/null 9>&-
                 fi
                 ;;
             *)
@@ -910,10 +910,10 @@ stk_actualizar_manual() {
         echo ""
         if [ "$dry_run" = true ]; then
             pintar "$AZUL" "📦 Comprobando actualizaciones Flatpak (simulación)..."
-            "${TMO_EXTRA[@]}" flatpak remote-ls --updates 9>&- || true
+            "${TMO_EXTRA[@]}" flatpak remote-ls --updates </dev/null 9>&- || true
         else
             pintar "$AZUL" "📦 Actualizando paquetes Flatpak..."
-            "${TMO_EXTRA[@]}" flatpak update -y 9>&- || true
+            "${TMO_EXTRA[@]}" flatpak update -y </dev/null 9>&- || true
         fi
     fi
     if [ "$do_snap" = true ] && command -v snap >/dev/null 2>&1 \
@@ -921,10 +921,10 @@ stk_actualizar_manual() {
         echo ""
         if [ "$dry_run" = true ]; then
             pintar "$AZUL" "📦 Comprobando actualizaciones Snap (simulación)..."
-            "${TMO_EXTRA[@]}" snap refresh --list 9>&- || true
+            "${TMO_EXTRA[@]}" snap refresh --list </dev/null 9>&- || true
         else
             pintar "$AZUL" "📦 Actualizando paquetes Snap..."
-            "${TMO_EXTRA[@]}" snap refresh 9>&- || true
+            "${TMO_EXTRA[@]}" snap refresh </dev/null 9>&- || true
         fi
     fi
 

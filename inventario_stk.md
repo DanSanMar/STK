@@ -1,7 +1,7 @@
 # INVENTARIO DE STK (estado actual)
 
 **Archivo principal:** `stk.sh`
-**Versión:** `V="7.1.1"` · marcador visual del nuevo ciclo: `System Tool Kit` en el marco del menú
+**Versión:** `V="7.1.2"` · marcador visual del nuevo ciclo: `System Tool Kit` en el marco del menú
 **Fuente de verdad histórica:** `stk2.sh` (intacto, no se modifica)
 **Funciones top-level:** 80 = 57 en `stk.sh` + 18 en `stk_ui_lib.sh` + 5 en `stk_menu_lib.sh`
 **Líneas:** `stk.sh` 3292 · `stk_ui_lib.sh` 344 · `stk_menu_lib.sh` 335 · `stk_auto_lib.sh` 1328
@@ -148,7 +148,7 @@ termina antes de modificar el sistema).
 - `stop4me.sh` puede instalar UFW; en Fedora, `firewalld` puede entrar en conflicto.
 - `dash4me.sh` arranca el monitor al cargarse; no tiene flags ni modo de una pasada.
 - `stk.sh` hace `ping -c 1 8.8.8.8` al arrancar (puede añadir latencia sin Internet).
-- README: título y badge en `v7.1.1`; enlaza `DanSanMar/System-Tool-Kit` pero el remoto es `DanSanMar/STK`.
+- README: título y badge en `v7.1.2`; enlaza `DanSanMar/System-Tool-Kit` pero el remoto es `DanSanMar/STK`.
 
 ---
 
