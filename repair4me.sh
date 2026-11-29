@@ -314,7 +314,7 @@ comando_remediacion() {
     [ -n "$paquetes" ] || return 1
     case "$gestor" in
         apt)    printf 'apt-get install --reinstall -y %s' "$paquetes" ;;
-        pacman) printf 'pacman -S %s' "$paquetes" ;;
+        pacman) printf 'pacman -S --noconfirm %s' "$paquetes" ;;
         dnf)    printf 'dnf -y reinstall %s' "$paquetes" ;;
         rpm)
             if command -v dnf >/dev/null 2>&1; then
@@ -447,7 +447,8 @@ ofrecer_reparacion_db_pacman() {
     [ "$rc" -ne 0 ] && return "$rc"
 
     [ -n "$paquetes" ] || { alerta "No se pudieron identificar los paquetes; no se reinstala."; return 1; }
-    ejecutar_paso 900 "Reinstalar tras reparar la base de datos" "pacman -S $paquetes" pacman
+    nota "La confirmación ya se dio arriba: pacman se ejecuta con --noconfirm."
+    ejecutar_paso 900 "Reinstalar tras reparar la base de datos" "pacman -S --noconfirm $paquetes" pacman
 }
 
 ofrecer_remediacion() {
@@ -539,7 +540,7 @@ mostrar_ayuda() {
     echo -e "${AZUL}Verificación por gestor:${RESET}"
     echo "  APT/dpkg : dpkg --audit, dpkg -V  → apt-get install --reinstall"
     echo "  DNF/RPM  : dnf check, rpm -Va     → dnf reinstall"
-    echo "  Pacman   : pacman -Qkk            → pacman -S"
+    echo "  Pacman   : pacman -Qkk            → pacman -S --noconfirm"
     echo "  Zypper   : zypper verify, rpm -Va → zypper install --force"
     echo "  APK      : apk audit              → apk fix"
     echo "  OSTree   : rpm-ostree status (solo lectura)"

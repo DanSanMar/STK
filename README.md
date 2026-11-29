@@ -4,7 +4,7 @@
 <img width="500" height="300" alt="STK Banner" src="https://github.com/DanSanMar/STK/blob/main/img/Pasted%20Image.png" />
 
 <!-- ETIQUETAS ESENCIALES -->
-![Version](https://img.shields.io/badge/versión-7.1.11-blue?style=flat-square&logo=github)
+![Version](https://img.shields.io/badge/versión-7.1.12-blue?style=flat-square&logo=github)
 ![Estado](https://img.shields.io/badge/estado-En%20Desarrollo-yellow?style=flat-square&logo=github)
 ![Linux](https://img.shields.io/badge/plataforma-Linux-success?style=flat-square&logo=linux)
 ![Bash](https://img.shields.io/badge/bash-4.0+-brightgreen?style=flat-square&logo=gnu-bash)
@@ -13,7 +13,7 @@
 ![GitHub stars](https://img.shields.io/github/stars/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 ![GitHub last commit](https://img.shields.io/github/last-commit/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 
-# 🛠️ STK - System Tool Kit (v7.1.11)
+# 🛠️ STK - System Tool Kit (v7.1.12)
 
 </div>
 
@@ -198,7 +198,10 @@ Si ya has clonado STK, ejecuta `sudo ./stk2.sh` y elige `s` cuando falten herram
 
 ## 📝 Registro de Cambios
 
-### 📝 v7.1.11 (Actual)
+### 📝 v7.1.12 (Actual)
+* **Reinstalación de pacman no interactiva:** Tras reparar la DB local, `pacman -S` preguntaba «¿Continuar con la instalación?» dentro de una salida capturada y abortaba con código 1. Ahora se usa `pacman -S --noconfirm`, porque la confirmación ya se pidió en el procedimiento guiado. Igual criterio para la remediación normal de paquetes.
+
+### 📝 v7.1.11
 * **Verificaciones sin preguntas:** `dpkg --audit`, `dpkg -V`, `rpm -Va`, `dnf check`, `pacman -Qkk`, `zypper verify`, `apk audit` y `rpm-ostree status` son de solo lectura y se ejecutan directamente, sin el prompt «¿Ejecutar este paso?». Se eliminó la frase «Cada comando se propone por separado» del encabezado.
 * **Confirmaciones donde importan:** Las reparaciones (`dpkg --configure -a`, `apt-get -f install`, `rpm --rebuilddb`, `apk fix`) y las reinstalaciones siguen pidiendo `s/N`, igual que la reparación de la DB local de pacman.
 

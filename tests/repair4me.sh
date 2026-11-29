@@ -24,7 +24,7 @@ paquetes=$(extraer_paquetes_pacman 'advertencia: electron43: x
 advertencia: electron43: y')
 check "extraer paquetes pacman sin duplicados" "$paquetes" "electron43"
 cmd=$(comando_remediacion pacman "electron43")
-check "remediacion pacman" "$cmd" "pacman -S electron43"
+check "remediacion pacman" "$cmd" "pacman -S --noconfirm electron43"
 cmd=$(comando_remediacion dnf "bash coreutils")
 check "remediacion dnf" "$cmd" "dnf -y reinstall bash coreutils"
 cmd=$(comando_remediacion apt "bash")
