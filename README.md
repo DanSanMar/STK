@@ -4,7 +4,7 @@
 <img width="500" height="300" alt="STK Banner" src="https://github.com/DanSanMar/STK/blob/main/img/Pasted%20Image.png" />
 
 <!-- ETIQUETAS ESENCIALES -->
-![Version](https://img.shields.io/badge/versión-7.1.14-blue?style=flat-square&logo=github)
+![Version](https://img.shields.io/badge/versión-7.1.15-blue?style=flat-square&logo=github)
 ![Estado](https://img.shields.io/badge/estado-En%20Desarrollo-yellow?style=flat-square&logo=github)
 ![Linux](https://img.shields.io/badge/plataforma-Linux-success?style=flat-square&logo=linux)
 ![Bash](https://img.shields.io/badge/bash-4.0+-brightgreen?style=flat-square&logo=gnu-bash)
@@ -13,7 +13,7 @@
 ![GitHub stars](https://img.shields.io/github/stars/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 ![GitHub last commit](https://img.shields.io/github/last-commit/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 
-# 🛠️ STK - System Tool Kit (v7.1.14)
+# 🛠️ STK - System Tool Kit (v7.1.15)
 
 </div>
 
@@ -198,7 +198,10 @@ Si ya has clonado STK, ejecuta `sudo ./stk2.sh` y elige `s` cuando falten herram
 
 ## 📝 Registro de Cambios
 
-### 📝 v7.1.14 (Actual)
+### 📝 v7.1.15 (Actual)
+* **Limpieza guiada de temporales de pacman:** REPAIR4ME detecta los directorios `download-XXXXXX` huérfanos en `CacheDir` (los que provocan `error: no se pudo abrir ...: Error reading fd 8` al actualizar o al usar `pacman -Sc`, porque no son paquetes sino restos de descargas interrumpidas del sandbox `DownloadUser`). Los lista con su tamaño, comprueba que **no hay pacman/lock activo** y, solo con confirmación `s/N`, retira únicamente los nombres que coinciden con `download-[A-Za-z0-9]{6}`. Nunca toca paquetes ni la base de datos; guarda el listado en `/var/log/repair4me/` y registra cada acción en la bitácora.
+
+### 📝 v7.1.14
 * **Cachés regeneradas por hooks:** Archivos como `/usr/lib/vlc/plugins/plugins.dat` se regeneran en el post-install (`Updating the vlc plugin cache`) y nunca coinciden con la base de datos. Aunque tengan aviso de SHA256, ya no se consideran incidencias de paquete ni disparan reinstalaciones. Se aplica también a `ld.so.cache`, `mime.cache`, `icon-theme.cache`, `gschema.compiled`, `fonts.cache-*` y `/var/cache`.
 * **Avisos pegados:** `pacman` a veces emite varias advertencias en una sola línea; ahora se separan antes de analizarlas, para que un aviso de caché no opaque una incidencia real de otro paquete.
 

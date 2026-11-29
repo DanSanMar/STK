@@ -65,6 +65,34 @@ salida_remed=$(ofrecer_remediacion pacman 'advertencia: electron43: x' 2>&1)
 case "$salida_remed" in *EJECUTADO*) executa=si ;; *) executa=no ;; esac
 check "remediacion rechazada no se ejecuta" "$executa" "no"
 
+printf '=== limpieza de temporales de pacman ===\n'
+TMP_CACHE=$(mktemp -d /tmp/opencode/repair4me_cache.XXXXXX)
+mkdir -p "$TMP_CACHE/download-AbCdEf" "$TMP_CACHE/download-123456"
+cache_dir_pacman() { printf '%s' "$TMP_CACHE"; }
+pacman_activo() { return 1; }
+confirmar() { return 1; }
+salida_limp=$(ofrecer_limpieza_cache_pacman 2>&1)
+[ -d "$TMP_CACHE/download-AbCdEf" ] && quedan=si || quedan=no
+check "rechazo no borra temporales" "$quedan" "si"
+
+# Con pacman o lock activo no se toca nada, aunque se haya confirmado.
+mkdir -p "$TMP_CACHE/download-ZzYyXx"
+pacman_activo() { return 0; }
+confirmar() { return 0; }
+salida_limp=$(ofrecer_limpieza_cache_pacman 2>&1)
+[ -d "$TMP_CACHE/download-ZzYyXx" ] && quedan=si || quedan=no
+check "con pacman activo no borra" "$quedan" "si"
+case "$salida_limp" in *'pacman/lock activo'*) p=si ;; *) p=no ;; esac
+check "avisa de gestor activo" "$p" "si"
+
+pacman_activo() { return 1; }
+salida_limp=$(ofrecer_limpieza_cache_pacman 2>&1)
+[ -d "$TMP_CACHE/download-AbCdEf" ] && quedan=si || quedan=no
+check "confirmacion borra temporales" "$quedan" "no"
+case "$salida_limp" in *'Temporales retirados: 3'*) p=si ;; *) p=no ;; esac
+check "informa temporales retirados" "$p" "si"
+rm -rf "$TMP_CACHE"
+
 printf '=== verificaciones sin confirmacion ===\n'
 stk_limpiar() { :; }
 stk_header() { :; }

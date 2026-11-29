@@ -473,6 +473,98 @@ ofrecer_reparacion_db_pacman() {
     ejecutar_paso 900 "Reinstalar tras reparar la base de datos" "pacman -S --noconfirm $paquetes" pacman
 }
 
+# ------------------------------------------------------------------------------
+# Pacman: limpieza guiada de directorios temporales download-* huérfanos.
+# Son creados por el sandbox de descargas (DownloadUser) y, si la descarga se
+# interrumpe, quedan en CacheDir. pacman -Sc no los borra porque no son
+# paquetes: al escanear el caché intenta abrirlos como archivos y aparece el
+# error "no se pudo abrir ...: Error reading fd 8".
+# Nunca se toca nada si hay un pacman en marcha o un lock activo.
+# ------------------------------------------------------------------------------
+cache_dir_pacman() {
+    local dirs=""
+    if command -v pacman-conf >/dev/null 2>&1; then
+        dirs=$(pacman-conf CacheDir 2>/dev/null | head -n 1)
+    fi
+    case "$dirs" in
+        /*) printf '%s' "${dirs%/}" ;;
+        *)  printf '%s' /var/cache/pacman/pkg ;;
+    esac
+}
+
+pacman_activo() {
+    ps -eo args= 2>/dev/null | grep -qE '(^|/)(pacman|yay|paru)( |$)' && return 0
+    [ -e /var/lib/pacman/db.lck ] && return 0
+    return 1
+}
+
+ofrecer_limpieza_cache_pacman() {
+    local cache_dir nombres candidatos=() nombre ruta tamano="" queda=0 retirados=0 fallos=0 archivo="" inicio fin
+    cache_dir=$(cache_dir_pacman)
+    [ -d "$cache_dir" ] || return 0
+
+    if pacman_activo; then
+        nota "Hay un pacman/lock activo: no se toca el caché ahora."
+        registrar_log "$LOG_INFO" "Limpieza de temporales de pacman omitida: gestor activo o lock presente."
+        return 0
+    fi
+
+    # Solo entradas con el nombre exacto del patrón de pacman, para no borrar
+    # nada que no sea un temporal suyo.
+    while IFS= read -r nombre; do
+        [[ "$nombre" =~ ^download-[A-Za-z0-9]{6}$ ]] || continue
+        candidatos+=("$nombre")
+    done < <(find "$cache_dir" -maxdepth 1 -mindepth 1 -type d -name 'download-*' -printf '%f\n' 2>/dev/null | sort)
+
+    [ ${#candidatos[@]} -gt 0 ] || return 0
+
+    echo ""
+    echo -e " ${AMARILLO}☑ Temporales de descarga huérfanos en el caché de pacman:${RESET}"
+    nota "Ruta: $cache_dir"
+    for nombre in "${candidatos[@]:0:8}"; do
+        ruta="$cache_dir/$nombre"
+        tamano=$(du -sh "$ruta" 2>/dev/null | cut -f1)
+        nota "  $nombre (${tamano:-0})"
+    done
+    [ ${#candidatos[@]} -gt 8 ] && nota "  ... y $(( ${#candidatos[@]} - 8 )) más"
+    nota "Pacman intenta abrirlos como paquetes y emite 'Error reading fd 8'."
+    nota "Se retirarán SOLO estos directorios; no se tocan paquetes ni la base de datos."
+
+    if ! confirmar "¿Retirar los temporales huérfanos de pacman?" N; then
+        registrar_log "$LOG_INFO" "Limpieza de temporales de pacman rechazada (${#candidatos[@]} dirs)."
+        return 0
+    fi
+
+    inicio=$(date +%s 2>/dev/null || echo 0)
+    archivo="$REPORT_DIR/pacman_cache_$(date '+%Y%m%d_%H%M%S')_$$.log"
+    for nombre in "${candidatos[@]}"; do
+        [[ "$nombre" =~ ^download-[A-Za-z0-9]{6}$ ]] || continue
+        ruta="$cache_dir/$nombre"
+        printf '%s\n' "$ruta" >> "$archivo" 2>/dev/null || archivo=""
+        if rm -rf -- "$ruta" 2>/dev/null && [ ! -e "$ruta" ]; then
+            retirados=$(( retirados + 1 ))
+        else
+            alerta "No se pudo retirar: $ruta"
+            fallos=$(( fallos + 1 ))
+        fi
+    done
+    fin=$(date +%s 2>/dev/null || echo 0)
+    PASOS_EJECUTADOS=$(( PASOS_EJECUTADOS + 1 ))
+    nota "Duración: $(( fin - inicio ))s"
+    ok "Temporales retirados: $retirados"
+    [ -n "$archivo" ] && nota "Listado guardado en: $archivo"
+    if [ "$fallos" -gt 0 ]; then
+        alerta "No se retiraron $fallos directorio(s). Revisa permisos."
+        registrar_log "$LOG_ERR" "Limpieza de temporales de pacman: $retirados retirados, $fallos con fallos."
+        return 1
+    fi
+    registrar_log "$LOG_WARN" "Temporales de descarga de pacman retirados ($retirados). Informe: ${archivo:-ninguno}"
+    # Comprobación final: la limpieza solo es correcta si no queda ninguno.
+    queda=$(find "$cache_dir" -maxdepth 1 -mindepth 1 -type d -name 'download-*' 2>/dev/null | wc -l)
+    [ "$queda" -eq 0 ] || nota "Quedan $queda directorio(s) download-* (pueden ser nuevos o no coincidir con el patrón)."
+    return 0
+}
+
 ofrecer_remediacion() {
     local gestor="$1" salida="$2" solo_db="${3:-false}" paquetes="" cmd="" dirs=""
 
@@ -554,6 +646,10 @@ reparar_gestor() {
             ofrecer_remediacion "$gestor" "$PASO_SALIDA"
         fi
     done < <(reparaciones_de "$gestor")
+
+    # Pacman: se ofrece limpiar los directorios download-* huérfanos que hacen
+    # fallar 'pacman -Sc' y ensucian la salida de las actualizaciones.
+    [ "$gestor" = pacman ] && ofrecer_limpieza_cache_pacman
 }
 
 mostrar_ayuda() {
@@ -576,6 +672,8 @@ mostrar_ayuda() {
     echo ""
     echo -e "${AMARILLO}Si faltan desc/files en /var/lib/pacman/local, se ofrece una reparación"
     echo -e "guiada de la DB local (copia + retirada de la entrada + reinstalación).${RESET}"
+    echo -e "${AMARILLO}Si hay directorios download-* huérfanos en el caché de pacman, se ofrece"
+    echo -e "retirarlos con confirmación (nunca con pacman o lock activo).${RESET}"
     echo ""
     echo -e "${VERDE}Las verificaciones se ejecutan sin preguntar (solo lectura)."
     echo -e "Las reparaciones y reinstalaciones sí piden confirmación s/N.${RESET}"
