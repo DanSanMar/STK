@@ -354,6 +354,7 @@ comando_remediacion() {
 
 PASO_SALIDA=""
 PASO_RC=0
+PASO_ACCIONABLE=0
 PASOS_EJECUTADOS=0
 
 # Pacman pega las advertencias a la línea anterior (sin salto) y nombres como
@@ -399,6 +400,7 @@ ejecutar_paso() {
     fin=$(date +%s 2>/dev/null || echo 0)
     PASO_SALIDA="$salida"
     PASO_RC=$rc
+    PASO_ACCIONABLE=0
     PASOS_EJECUTADOS=$(( PASOS_EJECUTADOS + 1 ))
     nota "Duración: $(( fin - inicio ))s"
 
@@ -419,42 +421,72 @@ ejecutar_paso() {
         [[ "$alterados" =~ ^[0-9]+$ ]] || alterados=0
 
         # En pantalla solo incidencias accionables: errores, avisos reales y
-        # paquetes con archivos alterados. Se descartan los "0 alterados".
-        visibles=$(
-            printf '%s\n' "$normal" | while IFS= read -r linea; do
-                case "$linea" in
-                    advertencia:*|warning:*|error:*)
-                        aviso_benigno "$linea" || printf '%s\n' "$linea"
-                        ;;
-                esac
-                printf '%s\n' "$linea" | grep -qE 'archivos totales, [1-9][0-9]* archivos alterados|files total, [1-9][0-9]* altered files' && printf '%s\n' "$linea"
-            done
-        )
+        # paquetes con archivos alterados causados por avisos no benignos.
+        # Un paquete con "2 archivos alterados" solo por enlaces/fechas/GID es
+        # benigno: mostrarlo como alterado confunde y dispara remediaciones.
+        visibles=$(printf '%s\n' "$normal" | awk '
+            function es_benigno(l, f) {
+                if (l ~ /la ruta del enlace simb/ || l ~ /la fecha de modificaci/ || \
+                    l ~ /identificador de grupo -GID-/ || l ~ /los permisos no concuerdan/ || \
+                    l ~ /el tama/ || l ~ /the symbolic link path does not match/ || \
+                    l ~ /modification time does not match/ || l ~ /GID mismatch/ || \
+                    l ~ /permission mismatch/ || l ~ /size does not match/)
+                    return 1
+                if (match(l, /^(advertencia|warning): [^:]+: ([^ ]+) /, m)) {
+                    f = m[2]
+                    if (f ~ /\/plugins\.dat$/ || f ~ /\/ld\.so\.cache$/ || f ~ /\/mime\.cache$/ || \
+                        f ~ /\/icon-theme\.cache$/ || f ~ /\/gschema\.compiled$/ || f ~ /\/fonts\.cache-/ || \
+                        f ~ /^\/var\/cache\// || f ~ /\/\.cache\//)
+                        return 1
+                }
+                return 0
+            }
+            /^(advertencia|warning):/ {
+                split($0, a, ":"); gsub(/^ +| +$/, "", a[2]); pkg = a[2]
+                if (es_benigno($0)) { benignos[pkg]++; next }
+                print; accionable[pkg]++; next
+            }
+            /^error:/ { print; next }
+            /archivos totales, [1-9][0-9]* archivos alterados|files total, [1-9][0-9]* altered files/ {
+                split($0, a, ":"); gsub(/^ +| +$/, "", a[1]); pkg = a[1]
+                if (accionable[pkg]) print
+                next
+            }
+        ')
         reales_av=$(printf '%s\n' "$visibles" | grep -cE '^(advertencia|warning):' 2>/dev/null || true)
+        alterados=$(printf '%s\n' "$visibles" | grep -cE 'archivos totales, [1-9][0-9]* archivos alterados|files total, [1-9][0-9]* altered files' 2>/dev/null || true)
         [[ "$reales_av" =~ ^[0-9]+$ ]] || reales_av=0
+        [[ "$alterados" =~ ^[0-9]+$ ]] || alterados=0
         benignos=$(( avisos - reales_av ))
         [ "$benignos" -lt 0 ] && benignos=0
-        vis_total=$(printf '%s\n' "$visibles" | wc -l)
+        vis_total=$(printf '%s\n' "$visibles" | sed '/^$/d' | wc -l)
 
         if [ "$vis_total" -gt 0 ]; then
             printf '%s\n' "$visibles" | head -n 10 | sed 's/^/    /'
-            [ "$vis_total" -gt 10 ] && nota "... $vis_total línea(s) con incidencias; informe completo: ${archivo:-no se pudo guardar}"
+            [ "$vis_total" -gt 10 ] && nota "... $vis_total línea(s) con incidencias accionables."
         else
-            nota "Sin incidencias accionables; informe completo: ${archivo:-no se pudo guardar}"
+            nota "Sin incidencias accionables en pantalla."
         fi
         [ "$benignos" -gt 0 ] && nota "Avisos benignos ocultados: $benignos (enlaces, GID, permisos, fechas o cachés generadas)."
-        nota "Salida completa: $total línea(s) en ${archivo:-ningún informe}."
+        nota "Informe completo: $total línea(s) en ${archivo:-ningún informe}."
     fi
 
     if [ "$rc" -eq 0 ]; then
         ok "Paso completado: $label"
         registrar_log "$LOG_INFO" "Paso OK ($gestor): $cmd"
     elif [ "$rc" -eq 1 ] && [ $(( avisos + errores + alterados )) -gt 0 ]; then
-        pintar "$AMARILLO_BRILLANTE" "⚠ Paso con avisos (código 1): $label"
-        nota "Resumen: $avisos aviso(s), $errores error(es) reales, $alterados paquete(s) con archivos alterados."
-        [ "$benignos" -gt 0 ] && nota "$benignos aviso(s) son benignos: una reinstalación no los corregiría."
-        registrar_log "$LOG_WARN" "Verificación con avisos ($gestor, rc=$rc, avisos=$avisos, benignos=$benignos, errores=$errores, alterados=$alterados): $cmd. Informe: ${archivo:-ninguno}"
+        if [ "$errores" -eq 0 ] && [ "$alterados" -eq 0 ] && [ "$reales_av" -eq 0 ]; then
+            pintar "$AZUL_BRILLANTE" "ℹ Verificación con avisos benignos: $label"
+            nota "$benignos aviso(s) conocidos: no requieren reinstalación."
+            registrar_log "$LOG_INFO" "Verificación con avisos benignos ($gestor, rc=$rc, benignos=$benignos): $cmd. Informe: ${archivo:-ninguno}"
+        else
+            PASO_ACCIONABLE=1
+            pintar "$AMARILLO_BRILLANTE" "⚠ Paso con avisos (código 1): $label"
+            nota "Resumen: $errores error(es) real(es), $alterados paquete(s) alterado(s), $reales_av aviso(s) accionable(s), $benignos benigno(s)."
+            registrar_log "$LOG_WARN" "Verificación con avisos ($gestor, rc=$rc, avisos=$avisos, benignos=$benignos, errores=$errores, alterados=$alterados): $cmd. Informe: ${archivo:-ninguno}"
+        fi
     else
+        PASO_ACCIONABLE=1
         alerta "Paso terminó con código $rc: $label"
         registrar_log "$LOG_ERR" "Paso con código $rc ($gestor): $cmd. Informe: ${archivo:-ninguno}"
     fi
@@ -615,6 +647,101 @@ ofrecer_limpieza_cache_pacman() {
     return 0
 }
 
+# ------------------------------------------------------------------------------
+# Avisos benignos: qué significan y qué hacer. No se corrigen de forma ciega,
+# porque muchos son cambios intencionados (Java, journal) o cachés regeneradas.
+# ------------------------------------------------------------------------------
+rutas_avisos_permisos() {
+    normalizar_lineas "$1" \
+        | grep -E 'identificador de grupo -GID-|permisos no concuerdan' \
+        | sed -nE 's/^(advertencia|warning): [^:]+: ([^ ]+) .*/\2/p' \
+        | sort -u
+}
+
+# Modo y propietario esperados, leídos del paquete cacheado (tar + .MTREE).
+esperados_pacman() {
+    local paquete="$1" ruta="$2" rel="${2#/}" f modo="" prop=""
+    for f in "$(cache_dir_pacman)"/"$paquete"-*.pkg.tar.zst; do
+        [ -f "$f" ] || continue
+        prop=$(tar --zstd -tvf "$f" 2>/dev/null | awk -v p="$rel" '$NF==p {print $2; exit}')
+        modo=$(tar --zstd -xOf "$f" .MTREE 2>/dev/null | zstd -dc 2>/dev/null \
+            | awk -v p="./$rel" '$1==p {
+                for (i = 1; i <= NF; i++) if ($i ~ /^mode=/) { v = $i; sub(/^mode=/, "", v); print v; exit }
+            }')
+        [ -n "$modo" ] && { printf '%s %s' "$modo" "$prop"; return 0; }
+    done
+    return 1
+}
+
+indicaciones_avisos_benignos() {
+    local salida="$1" ruta paquete actual esperado modo prop
+    if printf '%s\n' "$salida" | grep -qE '/usr/lib/jvm/(default|default-runtime)'; then
+        nota "  → Java: es un enlace seleccionable. 'archlinux-java status' lo muestra;"
+        nota "     'sudo archlinux-java set <entorno>' lo fija. No reinstales el paquete."
+    fi
+    if printf '%s\n' "$salida" | grep -qE '/var/log/journal'; then
+        nota "  → /var/log/journal: systemd asigna el grupo systemd-journal en caliente."
+        nota "     Es correcto; NO lo devuelvas a root:root (rompería el acceso al journal)."
+    fi
+    if printf '%s\n' "$salida" | grep -qE 'plugins\.dat|ld\.so\.cache|mime\.cache|icon-theme\.cache|gschema\.compiled'; then
+        nota "  → Cachés regeneradas por hooks: no requieren acción ni reinstalación."
+    fi
+    while IFS= read -r ruta; do
+        [ -n "$ruta" ] || continue
+        case "$ruta" in /var/log/journal|/run/*|/tmp/*) continue ;; esac
+        paquete=$(pacman -Qoq "$ruta" 2>/dev/null | head -n 1)
+        [ -n "$paquete" ] || continue
+        actual=$(stat -c '%a %U:%G' "$ruta" 2>/dev/null)
+        esperado=$(esperados_pacman "$paquete" "$ruta")
+        [ -n "$esperado" ] || continue
+        modo=${esperado%% *}; prop=${esperado#* }; prop=${prop/\//:}
+        [ "$actual" = "$modo $prop" ] && continue
+        nota "  → $ruta: actual '$actual', paquete '$modo $prop'."
+        case "$ruta" in
+            /usr/lib/utempter/utempter)
+                nota "     Si tu escritorio usa el grupo utmp, déjalo; si no, restaura:"
+                ;;
+            *)
+                nota "     Si el cambio fue intencionado, déjalo; si no, restaura:"
+                ;;
+        esac
+        nota "     sudo chown $prop '$ruta' && sudo chmod $modo '$ruta'"
+    done < <(rutas_avisos_permisos "$salida")
+}
+
+# Corrección guiada de grupo/permisos frente al paquete. Nunca toca rutas
+# gestionadas en caliente por servicios. Cada cambio pide confirmación s/N.
+ofrecer_correccion_avisos_pacman() {
+    local salida="$1" ruta paquete actual esperado modo prop cambiados=0
+    while IFS= read -r ruta; do
+        [ -n "$ruta" ] || continue
+        case "$ruta" in /var/log/journal|/run/*|/tmp/*) continue ;; esac
+        paquete=$(pacman -Qoq "$ruta" 2>/dev/null | head -n 1)
+        [ -n "$paquete" ] || continue
+        esperado=$(esperados_pacman "$paquete" "$ruta") || continue
+        actual=$(stat -c '%a %U:%G' "$ruta" 2>/dev/null) || continue
+        modo=${esperado%% *}; prop=${esperado#* }; prop=${prop/\//:}
+        [ "$actual" = "$modo $prop" ] && continue
+        echo ""
+        nota "Corrección posible: $ruta"
+        nota "  actual: $actual · paquete: $modo $prop"
+        if confirmar "¿Restaurar grupo/permisos de '$ruta'?" N; then
+            if chown "$prop" "$ruta" 2>/dev/null && chmod "$modo" "$ruta" 2>/dev/null; then
+                ok "Restaurado: $ruta"
+                registrar_log "$LOG_WARN" "Permisos/grupo restaurados ($actual -> $modo $prop): $ruta"
+                cambiados=$(( cambiados + 1 ))
+            else
+                alerta "No se pudo restaurar: $ruta"
+                registrar_log "$LOG_ERR" "No se pudieron restaurar permisos/grupo: $ruta"
+            fi
+        else
+            registrar_log "$LOG_INFO" "Corrección de permisos rechazada: $ruta"
+        fi
+    done < <(rutas_avisos_permisos "$salida")
+    [ "$cambiados" -gt 0 ] && nota "Permisos corregidos: $cambiados."
+    return 0
+}
+
 ofrecer_remediacion() {
     local gestor="$1" salida="$2" solo_db="${3:-false}" paquetes="" cmd="" dirs=""
 
@@ -639,6 +766,10 @@ ofrecer_remediacion() {
     if [ -z "$paquetes" ]; then
         if printf '%s\n' "$salida" | grep -qiE 'advertencia|warning'; then
             nota "Solo hay avisos de enlaces, permisos, GID o fechas: una reinstalación no los corregiría."
+            if [ "$gestor" = pacman ]; then
+                indicaciones_avisos_benignos "$salida"
+                ofrecer_correccion_avisos_pacman "$salida"
+            fi
         else
             nota "No se han podido identificar paquetes concretos; no se propone reinstalación automática."
         fi
@@ -692,8 +823,11 @@ reparar_gestor() {
             continue
         fi
         ejecutar_paso "$seg" "$label" "$cmd" "$gestor"
-        if [ "$PASO_RC" -ne 0 ] && es_verificador "$cmd"; then
+        if [ "$PASO_RC" -ne 0 ] && es_verificador "$cmd" && [ "$PASO_ACCIONABLE" -eq 1 ]; then
             ofrecer_remediacion "$gestor" "$PASO_SALIDA"
+        elif [ "$PASO_RC" -ne 0 ] && es_verificador "$cmd" && [ "$PASO_ACCIONABLE" -eq 0 ]; then
+            indicaciones_avisos_benignos "$PASO_SALIDA"
+            [ "$gestor" = pacman ] && ofrecer_correccion_avisos_pacman "$PASO_SALIDA"
         fi
     done < <(reparaciones_de "$gestor")
 
@@ -727,8 +861,9 @@ mostrar_ayuda() {
     echo ""
     echo -e "${VERDE}Las verificaciones se ejecutan sin preguntar (solo lectura)."
     echo -e "Las reparaciones y reinstalaciones sí piden confirmación s/N.${RESET}"
-    echo -e "${GRIS_CLARO}El informe en pantalla solo muestra incidencias accionables; el completo"
-    echo -e "se guarda en $REPORT_DIR de todos modos.${RESET}"
+    echo -e "${GRIS_CLARO}El informe en pantalla solo muestra incidencias accionables; los avisos"
+    echo -e "benignos se explican con la acción recomendada. El informe completo se"
+    echo -e "guarda en $REPORT_DIR de todos modos.${RESET}"
     echo ""
     echo -e "${ROJO_BRILLANTE}Requiere root. No desbloquea, no reinicia servicios ni el sistema.${RESET}"
 }

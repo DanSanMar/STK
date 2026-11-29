@@ -4,7 +4,7 @@
 <img width="500" height="300" alt="STK Banner" src="https://github.com/DanSanMar/STK/blob/main/img/Pasted%20Image.png" />
 
 <!-- ETIQUETAS ESENCIALES -->
-![Version](https://img.shields.io/badge/versión-7.1.16-blue?style=flat-square&logo=github)
+![Version](https://img.shields.io/badge/versión-7.1.17-blue?style=flat-square&logo=github)
 ![Estado](https://img.shields.io/badge/estado-En%20Desarrollo-yellow?style=flat-square&logo=github)
 ![Linux](https://img.shields.io/badge/plataforma-Linux-success?style=flat-square&logo=linux)
 ![Bash](https://img.shields.io/badge/bash-4.0+-brightgreen?style=flat-square&logo=gnu-bash)
@@ -13,7 +13,7 @@
 ![GitHub stars](https://img.shields.io/github/stars/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 ![GitHub last commit](https://img.shields.io/github/last-commit/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 
-# 🛠️ STK - System Tool Kit (v7.1.16)
+# 🛠️ STK - System Tool Kit (v7.1.17)
 
 </div>
 
@@ -198,7 +198,12 @@ Si ya has clonado STK, ejecuta `sudo ./stk2.sh` y elige `s` cuando falten herram
 
 ## 📝 Registro de Cambios
 
-### 📝 v7.1.16 (Actual)
+### 📝 v7.1.17 (Actual)
+* **Qué hacer con los avisos benignos:** REPAIR4ME ya no se limita a ocultarlos. Para cada patrón conocido muestra una indicación concreta: enlaces de Java (`archlinux-java status` / `archlinux-java set`), cachés regeneradas por hooks (sin acción) y cambios de grupo/permisos con el **valor actual frente al esperado**. Los valores esperados se leen del paquete cacheado de pacman (`.MTREE` + cabeceras del tar), no se inventan.
+* **Corrección guiada de permisos:** Cuando un aviso de GID/permisos se puede contrastar con el paquete, se ofrece restaurar `chown`/`chmod` con confirmación `s/N`. Nunca se tocan rutas gestionadas en caliente: `/var/log/journal` se explica pero no se revierte (devolverlo a `root:root` rompería el acceso al journal).
+* **Presentación calmada:** Si todos los avisos son benignos, se muestra un informe azul informativo en vez de una alerta de remediación; los paquetes «alterados» solo por enlaces/fechas/GID/permisos no se tratan como incidencias accionables.
+
+### 📝 v7.1.16
 * **Informe de verificación legible:** `pacman -Qkk` pega las advertencias a la línea anterior y genera más de mil líneas de «0 archivos alterados». Ahora se separan las advertencias, se ocultan en pantalla los avisos benignos (enlaces simbólicos, GID, permisos, fechas y cachés regeneradas) y solo se muestran los errores, avisos reales y paquetes con archivos alterados. El informe completo sigue guardándose en `/var/log/repair4me/`.
 * **Resumen de errores correcto:** Nombres de paquete como `libgpg-error:` o `perl-error:` ya no se cuentan como errores (`grep` buscaba `error:` en cualquier posición). El resumen distingue ahora avisos benignos, errores reales y paquetes alterados.
 

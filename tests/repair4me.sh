@@ -118,5 +118,48 @@ check "verificacion no pide confirmacion" "$p" "no"
 case "$salida_repar" in *'pacman -Qkk'*) p=si ;; *) p=no ;; esac
 check "verificacion se ejecuta" "$p" "si"
 
+printf '=== avisos benignos: indicaciones y correccion ===\n'
+salida_avisos='advertencia: java-runtime-common: /usr/lib/jvm/default (la ruta del enlace simbólico no concuerda)
+advertencia: libutempter: /usr/lib/utempter/utempter (el identificador de grupo -GID- no concuerda)
+advertencia: libutempter: /usr/lib/utempter/utempter (los permisos no concuerdan)
+advertencia: systemd: /var/log/journal (el identificador de grupo -GID- no concuerda)
+advertencia: libvlc: /usr/lib/vlc/plugins/plugins.dat (las sumas de verificación de SHA256 no concuerdan)'
+rutas=$(rutas_avisos_permisos "$salida_avisos" | tr '\n' ' ')
+check "rutas de permisos extraidas" "$rutas" "/usr/lib/utempter/utempter /var/log/journal "
+
+(
+    pacman() { [ "$1" = -Qoq ] && printf 'libutempter'; }
+    stat() { printf '2755 root:utmp'; }
+    esperados_pacman() { printf '2711 root/root'; }
+    confirmar() { return 1; }
+    out=$(indicaciones_avisos_benignos "$salida_avisos" 2>&1)
+    case "$out" in *'archlinux-java status'*) p=si ;; *) p=no ;; esac
+    check "indicacion de Java" "$p" "si"
+    case "$out" in *'NO lo devuelvas a root:root'*) p=si ;; *) p=no ;; esac
+    check "journal no se revierte" "$p" "si"
+    case "$out" in *"actual '2755 root:utmp', paquete '2711 root:root'"*) p=si ;; *) p=no ;; esac
+    check "indicacion con valores actual y esperado" "$p" "si"
+    exit "$falla"
+)
+[ $? -eq 0 ] || falla=1
+
+(
+    pacman() { [ "$1" = -Qoq ] && printf 'libutempter'; }
+    stat() { printf '2755 root:utmp'; }
+    esperados_pacman() { printf '2711 root/root'; }
+    confirmar() { return 0; }
+    chown() { printf 'CHOWN:%s:%s\n' "$1" "$2"; }
+    chmod() { printf 'CHMOD:%s:%s\n' "$1" "$2"; }
+    out=$(ofrecer_correccion_avisos_pacman "$salida_avisos" 2>&1)
+    case "$out" in *'CHOWN:root:root'*) p=si ;; *) p=no ;; esac
+    check "correccion aplica chown" "$p" "si"
+    case "$out" in *'CHMOD:2711'*) p=si ;; *) p=no ;; esac
+    check "correccion aplica chmod" "$p" "si"
+    case "$out" in *'Corrección posible: /var/log/journal'*) p=si ;; *) p=no ;; esac
+    check "journal nunca se corrige" "$p" "no"
+    exit "$falla"
+)
+[ $? -eq 0 ] || falla=1
+
 printf '\nResultado: %s\n' "$([ "$falla" -eq 0 ] && echo OK || echo FALLIDO)"
 exit "$falla"
