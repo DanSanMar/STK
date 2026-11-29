@@ -355,10 +355,38 @@ comando_remediacion() {
 PASO_SALIDA=""
 PASO_RC=0
 PASOS_EJECUTADOS=0
+
+# Pacman pega las advertencias a la línea anterior (sin salto) y nombres como
+# libgpg-error: parecen errores. Se normaliza solo para contar y mostrar; el
+# informe guardado en disco conserva la salida original.
+normalizar_lineas() {
+    # Solo se separan advertencias/warnings: los errores reales de pacman ya
+    # empiezan la línea. Separar "error:" también partiría nombres como
+    # libgpg-error: y generaría errores falsos en el resumen.
+    printf '%s\n' "$1" | sed -e 's/advertencia: /\nadvertencia: /g' -e 's/warning: /\nwarning: /g'
+}
+
+# Avisos que una reinstalación no corrige: enlaces, GID, permisos, fechas,
+# tamaño y cachés regeneradas por hooks. Se ocultan en pantalla, pero siguen
+# en el informe completo y en la bitácora.
+aviso_benigno() {
+    local linea="${1:-}" archivo=""
+    case "$linea" in
+        *'la ruta del enlace simbólico no concuerda'*|\
+        *'la fecha de modificación no concuerda'*|\
+        *'el identificador de grupo -GID- no concuerda'*|\
+        *'los permisos no concuerdan'*|\
+        *'el tamaño no concuerda'*) return 0 ;;
+    esac
+    archivo=$(printf '%s' "$linea" | sed -nE 's/^(advertencia|warning): [^:]+: ([^ ]+) .*/\2/p')
+    [ -n "$archivo" ] && es_archivo_generado "$archivo" && return 0
+    return 1
+}
+
 ejecutar_paso() {
     local seg="$1" label="$2" cmd="$3" gestor="$4"
-    local salida rc archivo="" total=0 avisos=0 errores=0 alterados=0 patron inicio fin
-    patron='advertencia|warning|error:|archivos totales, [1-9][0-9]* archivos alterados|files total, [1-9][0-9]* altered files'
+    local salida rc archivo="" total=0 avisos=0 errores=0 alterados=0
+    local normal="" visibles="" benignos=0 reales_av=0 vis_total=0 inicio fin
     inicio=$(date +%s 2>/dev/null || echo 0)
 
     spinner_iniciar "$label"
@@ -382,19 +410,40 @@ ejecutar_paso() {
             archivo=""
         fi
         total=$(printf '%s\n' "$salida" | wc -l)
-        avisos=$(printf '%s\n' "$salida" | grep -ciE 'advertencia|warning' 2>/dev/null || true)
-        errores=$(printf '%s\n' "$salida" | grep -ci 'error:' 2>/dev/null || true)
-        alterados=$(printf '%s\n' "$salida" | grep -ciE 'archivos totales, [1-9][0-9]* archivos alterados|files total, [1-9][0-9]* altered files' 2>/dev/null || true)
+        normal=$(normalizar_lineas "$salida")
+        avisos=$(printf '%s\n' "$normal" | grep -cE '^(advertencia|warning):' 2>/dev/null || true)
+        errores=$(printf '%s\n' "$normal" | grep -cE '^error:' 2>/dev/null || true)
+        alterados=$(printf '%s\n' "$normal" | grep -cE 'archivos totales, [1-9][0-9]* archivos alterados|files total, [1-9][0-9]* altered files' 2>/dev/null || true)
         [[ "$avisos" =~ ^[0-9]+$ ]] || avisos=0
         [[ "$errores" =~ ^[0-9]+$ ]] || errores=0
         [[ "$alterados" =~ ^[0-9]+$ ]] || alterados=0
 
-        if [ $(( avisos + errores + alterados )) -gt 0 ]; then
-            printf '%s\n' "$salida" | grep -iE "$patron" | head -n 12 | sed 's/^/    /'
+        # En pantalla solo incidencias accionables: errores, avisos reales y
+        # paquetes con archivos alterados. Se descartan los "0 alterados".
+        visibles=$(
+            printf '%s\n' "$normal" | while IFS= read -r linea; do
+                case "$linea" in
+                    advertencia:*|warning:*|error:*)
+                        aviso_benigno "$linea" || printf '%s\n' "$linea"
+                        ;;
+                esac
+                printf '%s\n' "$linea" | grep -qE 'archivos totales, [1-9][0-9]* archivos alterados|files total, [1-9][0-9]* altered files' && printf '%s\n' "$linea"
+            done
+        )
+        reales_av=$(printf '%s\n' "$visibles" | grep -cE '^(advertencia|warning):' 2>/dev/null || true)
+        [[ "$reales_av" =~ ^[0-9]+$ ]] || reales_av=0
+        benignos=$(( avisos - reales_av ))
+        [ "$benignos" -lt 0 ] && benignos=0
+        vis_total=$(printf '%s\n' "$visibles" | wc -l)
+
+        if [ "$vis_total" -gt 0 ]; then
+            printf '%s\n' "$visibles" | head -n 10 | sed 's/^/    /'
+            [ "$vis_total" -gt 10 ] && nota "... $vis_total línea(s) con incidencias; informe completo: ${archivo:-no se pudo guardar}"
         else
-            printf '%s\n' "$salida" | head -n 12 | sed 's/^/    /'
+            nota "Sin incidencias accionables; informe completo: ${archivo:-no se pudo guardar}"
         fi
-        [ "$total" -gt 12 ] && nota "... $total líneas en total; informe completo: ${archivo:-no se pudo guardar}"
+        [ "$benignos" -gt 0 ] && nota "Avisos benignos ocultados: $benignos (enlaces, GID, permisos, fechas o cachés generadas)."
+        nota "Salida completa: $total línea(s) en ${archivo:-ningún informe}."
     fi
 
     if [ "$rc" -eq 0 ]; then
@@ -402,8 +451,9 @@ ejecutar_paso() {
         registrar_log "$LOG_INFO" "Paso OK ($gestor): $cmd"
     elif [ "$rc" -eq 1 ] && [ $(( avisos + errores + alterados )) -gt 0 ]; then
         pintar "$AMARILLO_BRILLANTE" "⚠ Paso con avisos (código 1): $label"
-        nota "Resumen: $avisos aviso(s), $errores error(es), $alterados paquete(s) con archivos alterados."
-        registrar_log "$LOG_WARN" "Verificación con avisos ($gestor, rc=$rc, avisos=$avisos, errores=$errores, alterados=$alterados): $cmd. Informe: ${archivo:-ninguno}"
+        nota "Resumen: $avisos aviso(s), $errores error(es) reales, $alterados paquete(s) con archivos alterados."
+        [ "$benignos" -gt 0 ] && nota "$benignos aviso(s) son benignos: una reinstalación no los corregiría."
+        registrar_log "$LOG_WARN" "Verificación con avisos ($gestor, rc=$rc, avisos=$avisos, benignos=$benignos, errores=$errores, alterados=$alterados): $cmd. Informe: ${archivo:-ninguno}"
     else
         alerta "Paso terminó con código $rc: $label"
         registrar_log "$LOG_ERR" "Paso con código $rc ($gestor): $cmd. Informe: ${archivo:-ninguno}"
@@ -677,6 +727,8 @@ mostrar_ayuda() {
     echo ""
     echo -e "${VERDE}Las verificaciones se ejecutan sin preguntar (solo lectura)."
     echo -e "Las reparaciones y reinstalaciones sí piden confirmación s/N.${RESET}"
+    echo -e "${GRIS_CLARO}El informe en pantalla solo muestra incidencias accionables; el completo"
+    echo -e "se guarda en $REPORT_DIR de todos modos.${RESET}"
     echo ""
     echo -e "${ROJO_BRILLANTE}Requiere root. No desbloquea, no reinicia servicios ni el sistema.${RESET}"
 }

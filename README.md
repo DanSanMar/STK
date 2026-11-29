@@ -4,7 +4,7 @@
 <img width="500" height="300" alt="STK Banner" src="https://github.com/DanSanMar/STK/blob/main/img/Pasted%20Image.png" />
 
 <!-- ETIQUETAS ESENCIALES -->
-![Version](https://img.shields.io/badge/versión-7.1.15-blue?style=flat-square&logo=github)
+![Version](https://img.shields.io/badge/versión-7.1.16-blue?style=flat-square&logo=github)
 ![Estado](https://img.shields.io/badge/estado-En%20Desarrollo-yellow?style=flat-square&logo=github)
 ![Linux](https://img.shields.io/badge/plataforma-Linux-success?style=flat-square&logo=linux)
 ![Bash](https://img.shields.io/badge/bash-4.0+-brightgreen?style=flat-square&logo=gnu-bash)
@@ -13,7 +13,7 @@
 ![GitHub stars](https://img.shields.io/github/stars/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 ![GitHub last commit](https://img.shields.io/github/last-commit/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 
-# 🛠️ STK - System Tool Kit (v7.1.15)
+# 🛠️ STK - System Tool Kit (v7.1.16)
 
 </div>
 
@@ -198,7 +198,11 @@ Si ya has clonado STK, ejecuta `sudo ./stk2.sh` y elige `s` cuando falten herram
 
 ## 📝 Registro de Cambios
 
-### 📝 v7.1.15 (Actual)
+### 📝 v7.1.16 (Actual)
+* **Informe de verificación legible:** `pacman -Qkk` pega las advertencias a la línea anterior y genera más de mil líneas de «0 archivos alterados». Ahora se separan las advertencias, se ocultan en pantalla los avisos benignos (enlaces simbólicos, GID, permisos, fechas y cachés regeneradas) y solo se muestran los errores, avisos reales y paquetes con archivos alterados. El informe completo sigue guardándose en `/var/log/repair4me/`.
+* **Resumen de errores correcto:** Nombres de paquete como `libgpg-error:` o `perl-error:` ya no se cuentan como errores (`grep` buscaba `error:` en cualquier posición). El resumen distingue ahora avisos benignos, errores reales y paquetes alterados.
+
+### 📝 v7.1.15
 * **Limpieza guiada de temporales de pacman:** REPAIR4ME detecta los directorios `download-XXXXXX` huérfanos en `CacheDir` (los que provocan `error: no se pudo abrir ...: Error reading fd 8` al actualizar o al usar `pacman -Sc`, porque no son paquetes sino restos de descargas interrumpidas del sandbox `DownloadUser`). Los lista con su tamaño, comprueba que **no hay pacman/lock activo** y, solo con confirmación `s/N`, retira únicamente los nombres que coinciden con `download-[A-Za-z0-9]{6}`. Nunca toca paquetes ni la base de datos; guarda el listado en `/var/log/repair4me/` y registra cada acción en la bitácora.
 
 ### 📝 v7.1.14

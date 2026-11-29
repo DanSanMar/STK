@@ -15,6 +15,20 @@ check() {
     fi
 }
 
+printf '=== informe legible ===\n'
+norm=$(normalizar_lineas \
+    'glslang: 53 archivos totaleadvertencia: java-runtime-common: /usr/lib/jvm/default (la ruta del enlace simbólico no concuerda)')
+n=$(printf '%s\n' "$norm" | grep -c '^advertencia:' || true)
+check "separa advertencias pegadas" "$n" "1"
+errores_reales=$(printf '%s\n' "$norm" | grep -cE '^error:' || true)
+check "nombre de paquete no cuenta como error" "$errores_reales" "0"
+aviso_benigno 'advertencia: java-runtime-common: /usr/lib/jvm/default (la ruta del enlace simbólico no concuerda)' && b=si || b=no
+check "aviso de enlace es benigno" "$b" "si"
+aviso_benigno 'advertencia: libvlc: /usr/lib/vlc/plugins/plugins.dat (las sumas de verificación de SHA256 no concuerdan)' && b=si || b=no
+check "cache generada es benigna" "$b" "si"
+aviso_benigno 'advertencia: electron43: /usr/lib/electron43/icudtl.dat (No existe el fichero o el directorio)' && b=si || b=no
+check "fichero ausente no es benigno" "$b" "no"
+
 printf '=== verificacion y remediacion guiada ===\n'
 es_verificador 'pacman -Qkk' && v=si || v=no
 check "pacman -Qkk es verificador" "$v" "si"
