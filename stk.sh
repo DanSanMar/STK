@@ -1124,7 +1124,7 @@ modo_auto() {
     T_INICIO=$(date +%s)
     FECHA_INICIO=$(date '+%Y-%m-%d %H:%M:%S')
 
-    registrar_log "$LOG_INFO" "=== INICIO DE MODO AUTO DIRECTO ==="
+    registrar_log "$LOG_INFO" "=== INICIO DE MODO AUTO ==="
     registrar_log "$LOG_INFO" "PASOS: ${PASOS_EJECUTADOS[*]}"
 
     # --- Estado inicial (por si algún paso no se ejecuta) ---
@@ -3154,15 +3154,15 @@ menu() {
     while true; do
         stk_limpiar
 
-opciones="0. 🤖 | MODO AUTO         | Directo y seguro: update, limpieza, auditoría, servicios
-1. 📈 | DASHBOARD         | Vista en vivo del equipo (DASH4ME)
-2. 🛡️ | AUDITORÍA RÁPIDA  | Informe de seguridad del sistema
+opciones="0. 🤖 | MODO AUTO         | Update, limpieza, auditoría y servicios
+1. 📈 | DASHBOARD         | Monitoreo e información
+2. 🛡️ | AUDITORÍA         | Informe rápido de seguridad
      \e[90m─── Submenús ───────────────────────────────────────\e[0m
 3. 📊 | INFORMACIÓN       | Red, servicios, disco y registros
 4. 🛡️ | SEGURIDAD         | Procesos, auditoría y firewall
 5. ⚙️ | ADMINISTRACIÓN    | Usuarios, servicios y backups
-6. 📦 | SOFTWARE          | Actualización e instalación
-7. 🧹 | MANTENIMIENTO     | Limpieza y rotación de logs
+6. 📦 | SOFTWARE          | Actualización y gestión
+7. 🧹 | HERRAMIENTAS      | Limpieza, diagnóstico y rotación de logs
 8. 📅 | TAREAS AUTO       | Programar tareas automáticas
 9. ❌ | SALIR             | Control+C"
 
