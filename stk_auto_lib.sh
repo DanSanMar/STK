@@ -432,7 +432,8 @@ stk_actualizar() {
     act_cmd() {
         local desc="$1"; shift
         pintar "$AZUL_BRILLANTE" "   ➤ $desc"
-        printf '   %sComando:%s %s\n' "${GRIS_CLARO:-}" "${RESET:-}" "$*"
+        printf '   %bComando:%b %s\n' "${GRIS_CLARO:-}" "${RESET:-}" "$*"
+        printf '[STK] CMD: %s\n' "$*" >> "$LOG_TEMP_ACT"
         registrar_log "$LOG_INFO" "[AUTO] CMD: $*"
     }
     local -a TMO_UP=() TMO_UPG=() TMO_DPKG=() TMO_EXTRA=()

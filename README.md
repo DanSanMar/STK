@@ -4,7 +4,7 @@
 <img width="500" height="300" alt="STK Banner" src="https://github.com/DanSanMar/STK/blob/main/img/Pasted%20Image.png" />
 
 <!-- ETIQUETAS ESENCIALES -->
-![Version](https://img.shields.io/badge/versión-7.1.20-blue?style=flat-square&logo=github)
+![Version](https://img.shields.io/badge/versión-7.1.21-blue?style=flat-square&logo=github)
 ![Estado](https://img.shields.io/badge/estado-En%20Desarrollo-yellow?style=flat-square&logo=github)
 ![Linux](https://img.shields.io/badge/plataforma-Linux-success?style=flat-square&logo=linux)
 ![Bash](https://img.shields.io/badge/bash-4.0+-brightgreen?style=flat-square&logo=gnu-bash)
@@ -13,7 +13,7 @@
 ![GitHub stars](https://img.shields.io/github/stars/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 ![GitHub last commit](https://img.shields.io/github/last-commit/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 
-# 🛠️ STK - System Tool Kit (v7.1.20)
+# 🛠️ STK - System Tool Kit (v7.1.21)
 
 </div>
 
@@ -198,7 +198,12 @@ Si ya has clonado STK, ejecuta `sudo ./stk2.sh` y elige `s` cuando falten herram
 
 ## 📝 Registro de Cambios
 
-### 📝 v7.1.20 (Actual)
+### 📝 v7.1.21 (Actual)
+* **Pausa antes del resumen en modo auto:** El flujo se detiene antes de mostrar el informe y resumen final; tras pulsar Enter se limpia la pantalla y se presenta el resumen, para que no haya que subir a revisarlo.
+* **Comandos de actualización más claros:** Se corrige el formato de la línea «Comando:» (colores con `%b`) y el comando ejecutado se guarda también en el log de detalle de la sesión.
+* **Dashboard Update:** Si la caché de estado de actualizaciones está fría o no disponible, muestra `N/D` en vez de `?`.
+
+### 📝 v7.1.20
 * **Modo auto más claro:** Antes de cada fase de actualización muestra el comando exacto que se va a ejecutar (`apt-get update`, `apt-get upgrade`, `pacman -Syu`, `flatpak update`, etc.).
 * **Sin volcado masivo:** En modo auto la salida detallada de los gestores se guarda en un log de sesión (`/tmp/stk-actualizacion-detalle.log`) en lugar de inundar la pantalla; se mantienen los latidos de progreso y el resumen. Al final del informe se ofrece «Presione Enter para ver el detalle completo de la actualización».
 * **Ruta de logs corregida:** El resumen final apunta a «Información → Historial de actualizaciones» (antes indicaba Mantenimiento).

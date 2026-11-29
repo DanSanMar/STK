@@ -253,8 +253,7 @@ _stk_update_label() {
         warn-update)          printf '%s⚠ actualiz.%s' "${AMARILLO_BRILLANTE}" "${RESET}" ;;
         warn-reboot)          printf '%s⚠ reinicio%s' "${AMARILLO_BRILLANTE}" "${RESET}" ;;
         warn-reboot-update)   printf '%s⚠ reinicio+actualiz.%s' "${AMARILLO_BRILLANTE}" "${RESET}" ;;
-        nd)                   printf '%sN/D%s' "${AZUL}" "${RESET}" ;;
-        *)                    printf '%s?%s' "${AZUL}" "${RESET}" ;;
+        nd|*)                 printf '%sN/D%s' "${AZUL}" "${RESET}" ;;
     esac
 }
 
@@ -269,15 +268,15 @@ _cache_update_refrescar() {
 }
 
 stk_dashboard_update() {
-    local estado="?" ttl
+    local estado="nd" ttl
 
     if [ -f "$LOGO_UPDATE_CACHE" ]; then
         estado=$(head -n 1 "$LOGO_UPDATE_CACHE" 2>/dev/null)
-        [ -n "$estado" ] || estado="?"
+        [ -n "$estado" ] || estado="nd"
     fi
 
     ttl=$(_stk_update_ttl_para_estado "$estado")
-    if [ "$estado" = "?" ] || ! _cache_vigente "$LOGO_UPDATE_CACHE" "${LOGO_UPDATE_CACHE}.stamp" "$ttl"; then
+    if [ "$estado" = "nd" ] || [ "$estado" = "?" ] || ! _cache_vigente "$LOGO_UPDATE_CACHE" "${LOGO_UPDATE_CACHE}.stamp" "$ttl"; then
         _cache_update_refrescar
     fi
 

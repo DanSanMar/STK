@@ -1274,6 +1274,10 @@ modo_auto() {
     # ======================================================================
     # RESUMEN FINAL (en pantalla + bitácora; sin ficheros JSON)
     # ======================================================================
+    echo ""
+    stk_volver_menu "Presione Enter para ver el informe y resumen final..."
+    stk_limpiar
+    mostrar_logo
     local T_FIN DURACION
     T_FIN=$(date +%s)
     DURACION=$(( T_FIN - T_INICIO ))
