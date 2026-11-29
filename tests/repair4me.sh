@@ -28,6 +28,9 @@ check "extraer paquetes pacman sin duplicados" "$paquetes" "electron43"
 paquetes=$(extraer_paquetes_pacman \
     'advertencia: java-runtime-common: /usr/lib/jvm/default (la ruta del enlace simbólico no concuerda)')
 check "avisos de enlaces no generan reinstalacion" "$paquetes" ""
+paquetes=$(extraer_paquetes_pacman \
+    'advertencia: libvlc: /usr/lib/vlc/plugins/plugins.dat (las sumas de verificación de SHA256 no concuerdan)')
+check "cache generada no genera reinstalacion" "$paquetes" ""
 cmd=$(comando_remediacion pacman "electron43")
 check "remediacion pacman" "$cmd" "pacman -S --noconfirm electron43"
 cmd=$(comando_remediacion dnf "bash coreutils")

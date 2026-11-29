@@ -4,7 +4,7 @@
 <img width="500" height="300" alt="STK Banner" src="https://github.com/DanSanMar/STK/blob/main/img/Pasted%20Image.png" />
 
 <!-- ETIQUETAS ESENCIALES -->
-![Version](https://img.shields.io/badge/versión-7.1.13-blue?style=flat-square&logo=github)
+![Version](https://img.shields.io/badge/versión-7.1.14-blue?style=flat-square&logo=github)
 ![Estado](https://img.shields.io/badge/estado-En%20Desarrollo-yellow?style=flat-square&logo=github)
 ![Linux](https://img.shields.io/badge/plataforma-Linux-success?style=flat-square&logo=linux)
 ![Bash](https://img.shields.io/badge/bash-4.0+-brightgreen?style=flat-square&logo=gnu-bash)
@@ -13,7 +13,7 @@
 ![GitHub stars](https://img.shields.io/github/stars/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 ![GitHub last commit](https://img.shields.io/github/last-commit/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 
-# 🛠️ STK - System Tool Kit (v7.1.13)
+# 🛠️ STK - System Tool Kit (v7.1.14)
 
 </div>
 
@@ -198,7 +198,11 @@ Si ya has clonado STK, ejecuta `sudo ./stk2.sh` y elige `s` cuando falten herram
 
 ## 📝 Registro de Cambios
 
-### 📝 v7.1.13 (Actual)
+### 📝 v7.1.14 (Actual)
+* **Cachés regeneradas por hooks:** Archivos como `/usr/lib/vlc/plugins/plugins.dat` se regeneran en el post-install (`Updating the vlc plugin cache`) y nunca coinciden con la base de datos. Aunque tengan aviso de SHA256, ya no se consideran incidencias de paquete ni disparan reinstalaciones. Se aplica también a `ld.so.cache`, `mime.cache`, `icon-theme.cache`, `gschema.compiled`, `fonts.cache-*` y `/var/cache`.
+* **Avisos pegados:** `pacman` a veces emite varias advertencias en una sola línea; ahora se separan antes de analizarlas, para que un aviso de caché no opaque una incidencia real de otro paquete.
+
+### 📝 v7.1.13
 * **Remediaciones inútiles evitadas:** La extracción de paquetes con incidencias solo considera daños reales de contenido (sumas SHA256, ficheros ausentes, errores de apertura; en RPM, cambios de tamaño/digest o ficheros perdidos). Los avisos de enlaces simbólicos, GID, permisos o fecha —típicos de `/usr/lib/jvm/default`, `/var/log/journal` o plugins generados— se informan pero no disparan reinstalaciones que no los corregirían.
 
 ### 📝 v7.1.12

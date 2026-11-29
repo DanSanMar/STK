@@ -250,17 +250,32 @@ es_verificador() {
     return 1
 }
 
+# Archivos regenerados por hooks de instalación o en caliente: sus sumas/fecha
+# nunca coinciden con la base de datos y una reinstalación no los corrige.
+es_archivo_generado() {
+    case "$1" in
+        */plugins.dat|*/ld.so.cache|*/mime.cache|*/icon-theme.cache|*/gschema.compiled|*/fonts.cache-*|/var/cache/*|*/.cache/*) return 0 ;;
+    esac
+    return 1
+}
+
 extraer_paquetes_pacman() {
-    local salida="$1" dir pkg
+    local salida="$1" dir pkg archivo linea
     {
-        # Solo incidencias de contenido/fichero: sumas, ficheros ausentes o
-        # errores. Los avisos de enlaces, GID, permisos o fecha son estado en
-        # caliente (p. ej. /usr/lib/jvm/default) y una reinstalación no los
-        # corrige; proponerla solo generaría un bucle.
-        printf '%s\n' "$salida" \
-            | grep -E 'sumas de verificación de SHA256 no concuerdan|No existe el fichero|no se pudo abrir|error:' \
-            | grep -oE 'advertencia: [^:]+:' \
-            | sed 's/^advertencia: //; s/:$//'
+        # Separar avisos pegados (pacman no siempre termina la línea) y
+        # quedarse solo con daño real de contenido, no con cachés generadas.
+        while IFS= read -r linea; do
+            case "$linea" in
+                advertencia:*)
+                    pkg=${linea#advertencia: }
+                    pkg=${pkg%%:*}
+                    archivo=$(printf '%s' "$linea" | sed -nE 's/^advertencia: [^:]+: ([^ ]+) .*/\1/p')
+                    printf '%s' "$linea" | grep -qE 'sumas de verificación de SHA256 no concuerdan|No existe el fichero|no se pudo abrir' || continue
+                    es_archivo_generado "$archivo" && continue
+                    printf '%s\n' "$pkg"
+                    ;;
+            esac
+        done < <(printf '%s\n' "$salida" | sed -e 's/advertencia: /\nadvertencia: /g' -e 's/error: /\nerror: /g')
         while IFS= read -r dir; do
             [ -n "$dir" ] || continue
             while IFS= read -r pkg; do
