@@ -4,7 +4,7 @@
 <img width="500" height="300" alt="STK Banner" src="https://github.com/DanSanMar/STK/blob/main/img/Pasted%20Image.png" />
 
 <!-- ETIQUETAS ESENCIALES -->
-![Version](https://img.shields.io/badge/versión-7.1.17-blue?style=flat-square&logo=github)
+![Version](https://img.shields.io/badge/versión-7.1.18-blue?style=flat-square&logo=github)
 ![Estado](https://img.shields.io/badge/estado-En%20Desarrollo-yellow?style=flat-square&logo=github)
 ![Linux](https://img.shields.io/badge/plataforma-Linux-success?style=flat-square&logo=linux)
 ![Bash](https://img.shields.io/badge/bash-4.0+-brightgreen?style=flat-square&logo=gnu-bash)
@@ -13,7 +13,7 @@
 ![GitHub stars](https://img.shields.io/github/stars/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 ![GitHub last commit](https://img.shields.io/github/last-commit/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 
-# 🛠️ STK - System Tool Kit (v7.1.17)
+# 🛠️ STK - System Tool Kit (v7.1.18)
 
 </div>
 
@@ -198,7 +198,11 @@ Si ya has clonado STK, ejecuta `sudo ./stk2.sh` y elige `s` cuando falten herram
 
 ## 📝 Registro de Cambios
 
-### 📝 v7.1.17 (Actual)
+### 📝 v7.1.18 (Actual)
+* **Descripciones de pasos en REPAIR4ME:** Cada verificación/reparación muestra ahora una breve explicación de qué hace y qué significa un resultado normal (dpkg --audit, dpkg -V, apt-get -f install, rpm --rebuilddb, etc.), para que el flujo sea comprensible en Debian/Ubuntu y otras distros.
+* **Informes de reparación dentro de STK:** Nuevo apartado en Información → «Informes de reparación (REPAIR4ME)». Muestra las últimas entradas `[REPAIR4ME]/[UNLOCK4ME]` de la bitácora y permite abrir informes guardados en `/var/log/repair4me/` con FZF, sin salir del programa. La ruta también aparece en «Ruta de bitácora».
+
+### 📝 v7.1.17
 * **Qué hacer con los avisos benignos:** REPAIR4ME ya no se limita a ocultarlos. Para cada patrón conocido muestra una indicación concreta: enlaces de Java (`archlinux-java status` / `archlinux-java set`), cachés regeneradas por hooks (sin acción) y cambios de grupo/permisos con el **valor actual frente al esperado**. Los valores esperados se leen del paquete cacheado de pacman (`.MTREE` + cabeceras del tar), no se inventan.
 * **Corrección guiada de permisos:** Cuando un aviso de GID/permisos se puede contrastar con el paquete, se ofrece restaurar `chown`/`chmod` con confirmación `s/N`. Nunca se tocan rutas gestionadas en caliente: `/var/log/journal` se explica pero no se revierte (devolverlo a `root:root` rompería el acceso al journal).
 * **Presentación calmada:** Si todos los avisos son benignos, se muestra un informe azul informativo en vez de una alerta de remediación; los paquetes «alterados» solo por enlaces/fechas/GID/permisos no se tratan como incidencias accionables.

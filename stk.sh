@@ -267,6 +267,65 @@ ver_logs_actualizaciones() {
     trap salir SIGINT SIGTERM
 }
 
+ver_logs_repair4me() {
+    stk_limpiar
+    mostrar_logo
+    pintar "$CIAN" "--- INFORMES DE REPARACIÓN (REPAIR4ME) ---"
+    pintar "$AZUL" "Bitácora de REPAIR4ME/UNLOCK4ME e informes guardados en disco."
+    echo -e "${AMARILLO}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${RESET}"
+
+    local coincidencias
+    coincidencias=$(grep -iE '\[REPAIR4ME\]|\[UNLOCK4ME\]' "$LOG_FILE" 2>/dev/null | tail -n 15)
+    if [ -n "$coincidencias" ]; then
+        pintar "$CIAN" "Últimas entradas en la bitácora:"
+        echo "$coincidencias" | awk '
+            /\[INFO\]/ {print "\033[32m" $0 "\033[0m"}
+            /\[WARN\]/ {print "\033[33m" $0 "\033[0m"}
+            /\[ERROR\]/ {print "\033[31m" $0 "\033[0m"}
+        '
+    else
+        pintar "$AMARILLO" "No hay entradas de REPAIR4ME/UNLOCK4ME en la bitácora."
+    fi
+
+    local report_dir="/var/log/repair4me"
+    [ -d "$report_dir" ] || report_dir="${HOME:-/tmp}/.local/state/stk/repair4me"
+    echo ""
+    if [ -d "$report_dir" ]; then
+        local -a informes=()
+        mapfile -t informes < <(find "$report_dir" -maxdepth 1 -type f -name '*.log' -printf '%TY-%Tm-%Td %TH:%TM  %s  %f\n' 2>/dev/null | sort -r | head -n 20)
+        if [ ${#informes[@]} -gt 0 ]; then
+            pintar "$CIAN" "Informes guardados (${report_dir}):"
+            local sel
+            sel=$(printf '%s\n' "${informes[@]}" | stk_fzf simple "Enter abre un informe, Esc vuelve" "INFORMES REPAIR4ME" 18)
+            if [ -n "$sel" ]; then
+                local fichero="${sel##*  }"
+                if [ -f "$report_dir/$fichero" ]; then
+                    echo ""
+                    pintar "$CIAN" "--- $fichero ---"
+                    echo -e "${AMARILLO}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${RESET}"
+                    local total
+                    total=$(wc -l < "$report_dir/$fichero" 2>/dev/null || echo 0)
+                    tail -n 120 "$report_dir/$fichero" | awk '
+                        /advertencia|warning|WARN/ {print "\033[33m" $0 "\033[0m"; next}
+                        /error|ERROR/ {print "\033[31m" $0 "\033[0m"; next}
+                        /OK|completado|retirados|Restaurado/ {print "\033[32m" $0 "\033[0m"; next}
+                        {print}
+                    '
+                    [ "$total" -gt 120 ] && pintar "$AMARILLO" "... mostrando las últimas 120 de $total líneas."
+                fi
+            fi
+        else
+            pintar "$AMARILLO" "No hay informes en $report_dir."
+        fi
+    else
+        pintar "$AMARILLO" "No existe el directorio de informes: $report_dir"
+    fi
+
+    echo ""
+    stk_volver_menu "Presione Enter para volver..."
+    trap salir SIGINT SIGTERM
+}
+
 # Consulta de solo lectura: ¿hay un reinicio pendiente?
 stk_estado_reinicio() {
     stk_limpiar
@@ -325,6 +384,7 @@ stk_ruta_bitacora() {
     echo -e " ${AZUL}Bitácora principal:${RESET} ${BLANCO}$LOG_FILE${RESET}"
     [ -f "${LOG_FILE}.1" ] && echo -e " ${AZUL}Historial (.1):${RESET}   ${BLANCO}${LOG_FILE}.1${RESET}"
     [ -f /var/log/stk_cron.log ] && echo -e " ${AZUL}Bitácora cron:${RESET}     ${BLANCO}/var/log/stk_cron.log${RESET}"
+    [ -d /var/log/repair4me ] && echo -e " ${AZUL}Informes REPAIR4ME:${RESET} ${BLANCO}/var/log/repair4me/${RESET}"
     echo ""
     stk_volver_menu "Presione Enter para volver..."
     trap salir SIGINT SIGTERM

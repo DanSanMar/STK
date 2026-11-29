@@ -206,39 +206,39 @@ reparaciones_de() {
     case "$1" in
         apt)
             printf '%s\n' \
-                '60|Comprobar cola de dpkg (dpkg --audit)|dpkg --audit' \
-                '300|Verificar integridad de archivos (dpkg -V)|dpkg -V' \
-                '900|Configurar paquetes pendientes (dpkg --configure -a)|dpkg --configure -a' \
-                '900|Reparar dependencias rotas (apt-get -f install)|apt-get -f install -y'
+                '60|Comprobar cola de dpkg (dpkg --audit)|dpkg --audit|Busca paquetes a medio instalar/configurar; si no hay salida, la cola está limpia.' \
+                '300|Verificar integridad de archivos (dpkg -V)|dpkg -V|Compara los archivos instalados con lo que esperaba el paquete; avisa de cambios o ficheros ausentes.' \
+                '900|Configurar paquetes pendientes (dpkg --configure -a)|dpkg --configure -a|Termina la configuración de paquetes que quedaron a medias tras una instalación interrumpida.' \
+                '900|Reparar dependencias rotas (apt-get -f install)|apt-get -f install -y|Intenta instalar o completar dependencias que faltan para que el sistema quede coherente.'
             ;;
         dnf)
             printf '%s\n' \
-                '300|Verificar paquetes y dependencias (dnf check)|dnf check' \
-                '600|Verificar archivos de paquetes (rpm -Va)|rpm -Va --quiet' \
-                '900|Reconstruir base de datos RPM (rpm --rebuilddb)|rpm --rebuilddb'
+                '300|Verificar paquetes y dependencias (dnf check)|dnf check|Comprueba que las dependencias instaladas encajen entre sí; sin salida suele significar que todo está bien.' \
+                '600|Verificar archivos de paquetes (rpm -Va)|rpm -Va --quiet|Compara archivos con la base RPM; puede avisar de cambios locales, permisos o fechas.' \
+                '900|Reconstruir base de datos RPM (rpm --rebuilddb)|rpm --rebuilddb|Reconstruye la base de datos de RPM si está dañada o inconsistente. Puede tardar.'
             ;;
         rpm)
             printf '%s\n' \
-                '300|Verificar paquetes RPM (rpm -Va)|rpm -Va --quiet' \
-                '900|Reconstruir base de datos RPM (rpm --rebuilddb)|rpm --rebuilddb'
+                '300|Verificar archivos de paquetes (rpm -Va)|rpm -Va --quiet|Compara archivos con la base RPM; puede avisar de cambios locales, permisos o fechas.' \
+                '900|Reconstruir base de datos RPM (rpm --rebuilddb)|rpm --rebuilddb|Reconstruye la base de datos de RPM si está dañada o inconsistente. Puede tardar.'
             ;;
         pacman)
             printf '%s\n' \
-                '600|Verificar integridad (pacman -Qkk)|pacman -Qkk'
+                '600|Verificar integridad (pacman -Qkk)|pacman -Qkk|Comprueba los archivos de los paquetes instalados frente a la base de pacman; puede haber avisos benignos.'
             ;;
         zypper)
             printf '%s\n' \
-                '600|Verificar dependencias (zypper verify)|zypper --non-interactive verify' \
-                '600|Verificar archivos de paquetes (rpm -Va)|rpm -Va --quiet' \
-                '900|Reconstruir base de datos RPM (rpm --rebuilddb)|rpm --rebuilddb'
+                '600|Verificar dependencias (zypper verify)|zypper --non-interactive verify|Comprueba dependencias y problemas del resolvedor sin instalar nada.' \
+                '600|Verificar archivos de paquetes (rpm -Va)|rpm -Va --quiet|Compara archivos con la base RPM; puede avisar de cambios locales, permisos o fechas.' \
+                '900|Reconstruir base de datos RPM (rpm --rebuilddb)|rpm --rebuilddb|Reconstruye la base de datos de RPM si está dañada o inconsistente. Puede tardar.'
             ;;
         apk)
             printf '%s\n' \
-                '180|Auditar cambios en el sistema (apk audit)|apk audit' \
-                '600|Reparar paquetes APK (apk fix)|apk fix'
+                '180|Auditar cambios en el sistema (apk audit)|apk audit|Revisa archivos cambiados respecto a lo instalado; útil para detectar modificaciones inesperadas.' \
+                '600|Reparar paquetes APK (apk fix)|apk fix|Reinstala o repara archivos de paquetes para restaurar el estado esperado.'
             ;;
         rpm-ostree)
-            printf '%s\n' '60|Estado de transacciones (solo lectura)|rpm-ostree status'
+            printf '%s\n' '60|Estado de transacciones (solo lectura)|rpm-ostree status|Muestra el despliegue actual y transacciones; no modifica el sistema.'
             ;;
     esac
 }
@@ -808,11 +808,12 @@ reparar_gestor() {
     echo -e " ${GRIS_CLARO}Las verificaciones (solo lectura) se ejecutan directamente; las reparaciones piden 's'.${RESET}"
     [ "$gestor" = "rpm-ostree" ] && nota "rpm-ostree es transaccional: no hay lock ni reparación dpkg/rpm."
 
-    local seg label cmd
-    while IFS='|' read -r seg label cmd; do
+    local seg label cmd desc
+    while IFS='|' read -r seg label cmd desc; do
         [ -n "$cmd" ] || continue
         echo ""
         echo -e " ${AZUL_BRILLANTE}➤ $label${RESET}"
+        [ -n "$desc" ] && nota "$desc"
         nota "Comando: $cmd  (timeout ${seg}s)"
         # Las verificaciones no modifican nada: se lanzan sin preguntar.
         # Las reparaciones sí requieren confirmación explícita.
