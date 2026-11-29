@@ -4,7 +4,7 @@
 <img width="500" height="300" alt="STK Banner" src="https://github.com/DanSanMar/STK/blob/main/img/Pasted%20Image.png" />
 
 <!-- ETIQUETAS ESENCIALES -->
-![Version](https://img.shields.io/badge/versión-7.1.23-blue?style=flat-square&logo=github)
+![Version](https://img.shields.io/badge/versión-7.1.24-blue?style=flat-square&logo=github)
 ![Estado](https://img.shields.io/badge/estado-En%20Desarrollo-yellow?style=flat-square&logo=github)
 ![Linux](https://img.shields.io/badge/plataforma-Linux-success?style=flat-square&logo=linux)
 ![Bash](https://img.shields.io/badge/bash-4.0+-brightgreen?style=flat-square&logo=gnu-bash)
@@ -13,7 +13,7 @@
 ![GitHub stars](https://img.shields.io/github/stars/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 ![GitHub last commit](https://img.shields.io/github/last-commit/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 
-# 🛠️ STK - System Tool Kit (v7.1.23)
+# 🛠️ STK - System Tool Kit (v7.1.24)
 
 </div>
 
@@ -198,7 +198,10 @@ Si ya has clonado STK, ejecuta `sudo ./stk2.sh` y elige `s` cuando falten herram
 
 ## 📝 Registro de Cambios
 
-### 📝 v7.1.23 (Actual)
+### 📝 v7.1.24 (Actual)
+* **Detección de gestor robusta:** Si un módulo anterior dejó `Package=apt` en el entorno, `stk_detectar_gestor` ahora comprueba que el binario exista (`apt-get`, `dnf`, `pacman`, `zypper`, `apk`) antes de conservarlo; si no existe, vuelve a detectar. Evita que en Arch se ejecute `apt-get` y falle con «No existe el fichero o el directorio».
+
+### 📝 v7.1.23
 * **Comandos limpios en pantalla:** Las opciones `-o ...` de apt (`Acquire::*`, `DPkg::*`, `Dpkg::*`) ya no se muestran en la línea `$`; siguen en el log de detalle. La línea visible es solo `apt-get update -y` / `apt-get upgrade -y`.
 * **Falsas incidencias eliminadas:** Las líneas `[STK] CMD:` que STK escribe en el log (y que contienen `Timeout`/`lock` en las opciones) ya no se cuentan como incidencias de actualización.
 

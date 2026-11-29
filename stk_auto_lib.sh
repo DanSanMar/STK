@@ -69,6 +69,15 @@ fi
 #  DETECCIÓN DE GESTOR (para cuando la librería se usa desde el cron)
 # ==============================================================================
 stk_detectar_gestor() {
+    # Un módulo previo puede haber dejado Package con un valor de otra distro
+    # (p. ej. apt en Arch). Solo se acepta si su binario existe de verdad.
+    case "${Package:-}" in
+        apt)    command -v apt-get >/dev/null 2>&1 || Package="" ;;
+        dnf)    command -v dnf >/dev/null 2>&1 || Package="" ;;
+        pacman) command -v pacman >/dev/null 2>&1 || Package="" ;;
+        zypper) command -v zypper >/dev/null 2>&1 || Package="" ;;
+        apk)    command -v apk >/dev/null 2>&1 || Package="" ;;
+    esac
     [ -n "${Package:-}" ] && return 0
     Package=""
     IMMUTABLE=false
