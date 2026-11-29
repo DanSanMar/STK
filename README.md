@@ -4,7 +4,7 @@
 <img width="500" height="300" alt="STK Banner" src="https://github.com/DanSanMar/STK/blob/main/img/Pasted%20Image.png" />
 
 <!-- ETIQUETAS ESENCIALES -->
-![Version](https://img.shields.io/badge/versión-7.1.22-blue?style=flat-square&logo=github)
+![Version](https://img.shields.io/badge/versión-7.1.23-blue?style=flat-square&logo=github)
 ![Estado](https://img.shields.io/badge/estado-En%20Desarrollo-yellow?style=flat-square&logo=github)
 ![Linux](https://img.shields.io/badge/plataforma-Linux-success?style=flat-square&logo=linux)
 ![Bash](https://img.shields.io/badge/bash-4.0+-brightgreen?style=flat-square&logo=gnu-bash)
@@ -13,7 +13,7 @@
 ![GitHub stars](https://img.shields.io/github/stars/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 ![GitHub last commit](https://img.shields.io/github/last-commit/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 
-# 🛠️ STK - System Tool Kit (v7.1.22)
+# 🛠️ STK - System Tool Kit (v7.1.23)
 
 </div>
 
@@ -198,7 +198,11 @@ Si ya has clonado STK, ejecuta `sudo ./stk2.sh` y elige `s` cuando falten herram
 
 ## 📝 Registro de Cambios
 
-### 📝 v7.1.22 (Actual)
+### 📝 v7.1.23 (Actual)
+* **Comandos limpios en pantalla:** Las opciones `-o ...` de apt (`Acquire::*`, `DPkg::*`, `Dpkg::*`) ya no se muestran en la línea `$`; siguen en el log de detalle. La línea visible es solo `apt-get update -y` / `apt-get upgrade -y`.
+* **Falsas incidencias eliminadas:** Las líneas `[STK] CMD:` que STK escribe en el log (y que contienen `Timeout`/`lock` en las opciones) ya no se cuentan como incidencias de actualización.
+
+### 📝 v7.1.22
 * **Comandos por fase más legibles:** En modo auto se muestra el comando real precedido de `$` (como se escribiría en la terminal) y el envoltorio `timeout` ya no aparece mezclado: se sustituye por una línea `└ límite de tiempo: Ns (timeout; evita que se cuelgue)`. El comando exacto con timeout sigue en el log de detalle y en la bitácora.
 
 ### 📝 v7.1.21

@@ -382,6 +382,11 @@ stk_extraer_incidencias() {
 
     local linea limpia existente duplicado
     while IFS= read -r linea; do
+        # Las líneas que STK añade al log con el comando ejecutado no son
+        # incidencias del gestor (contienen "Timeout"/"lock" en las opciones).
+        case "$linea" in
+            '[STK] CMD:'*) continue ;;
+        esac
         limpia=$(printf '%s' "$linea" | sed 's/\x1B\[[0-9;]*[mK]//g' | cut -c1-200)
         [ -n "$limpia" ] || continue
 
@@ -432,17 +437,17 @@ stk_actualizar() {
     # Muestra un comando por fase. Quita el envoltorio "timeout ..." y deja
     # el comando real; el timeout se explica aparte como tiempo límite.
     act_cmd() {
-        local desc="$1" linea cmd="" palabra en_timeout=false segundos=""
+        local desc="$1" visible="" completa="" palabra en_timeout=false segundos=""
         shift
         for palabra in "$@"; do
-            if [ "$palabra" = timeout ] && [ -z "$cmd" ]; then
+            completa="${completa:+$completa }$palabra"
+            if [ "$palabra" = timeout ] && [ -z "$visible" ]; then
                 en_timeout=true
                 continue
             fi
             if [ "$en_timeout" = true ]; then
                 case "$palabra" in
-                    --kill-after=*) continue ;;
-                    -k) continue ;;
+                    --kill-after=*|-k) continue ;;
                 esac
                 if [[ "$palabra" =~ ^[0-9]+s?$ ]]; then
                     segundos="${palabra%s}"
@@ -451,17 +456,20 @@ stk_actualizar() {
                 fi
                 en_timeout=false
             fi
-            cmd="${cmd:+$cmd }$palabra"
+            # Las opciones -o son detalles de apt; se dejan en el log, no en pantalla.
+            case "$palabra" in -o) continue ;; esac
+            [[ "$palabra" == Acquire::* || "$palabra" == DPkg::* || "$palabra" == Dpkg::* ]] && continue
+            visible="${visible:+$visible }$palabra"
         done
-        [ -z "$cmd" ] && cmd="$*"
+        [ -z "$visible" ] && visible="$*"
         pintar "$AZUL_BRILLANTE" "   ➤ $desc"
-        printf '   %b$%b %s\n' "${VERDE_BRILLANTE:-}" "${RESET:-}" "$cmd"
+        printf '   %b$%b %s\n' "${VERDE_BRILLANTE:-}" "${RESET:-}" "$visible"
         if [ -n "$segundos" ]; then
             printf '   %b└ límite de tiempo: %ss (timeout; evita que se cuelgue)%b\n' \
                 "${GRIS_CLARO:-}" "$segundos" "${RESET:-}"
         fi
-        printf '[STK] CMD: %s\n' "$cmd" >> "$LOG_TEMP_ACT"
-        registrar_log "$LOG_INFO" "[AUTO] CMD: $cmd"
+        printf '[STK] CMD: %s\n' "$completa" >> "$LOG_TEMP_ACT"
+        registrar_log "$LOG_INFO" "[AUTO] CMD: $completa"
     }
     local -a TMO_UP=() TMO_UPG=() TMO_DPKG=() TMO_EXTRA=()
     stk_timeout_fase TMO_UP "$AUTO_TIMEOUT_UPDATE"
