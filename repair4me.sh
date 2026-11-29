@@ -314,6 +314,7 @@ comando_remediacion() {
 
 PASO_SALIDA=""
 PASO_RC=0
+PASOS_EJECUTADOS=0
 ejecutar_paso() {
     local seg="$1" label="$2" cmd="$3" gestor="$4"
     local salida rc archivo="" total=0 avisos=0 errores=0 alterados=0 patron inicio fin
@@ -330,6 +331,7 @@ ejecutar_paso() {
     fin=$(date +%s 2>/dev/null || echo 0)
     PASO_SALIDA="$salida"
     PASO_RC=$rc
+    PASOS_EJECUTADOS=$(( PASOS_EJECUTADOS + 1 ))
     nota "Duración: $(( fin - inicio ))s"
 
     if [ -n "$salida" ]; then
@@ -395,8 +397,11 @@ ofrecer_remediacion() {
 
 reparar_gestor() {
     local gestor
-    gestor=$(elegir_gestor "${1:-}") || return 1
-    [ -n "$gestor" ] || return 1
+    gestor=$(elegir_gestor "${1:-}") || {
+        alerta "No se ha podido seleccionar ningún gestor para reparar."
+        return 1
+    }
+    [ -n "$gestor" ] || { alerta "Gestor vacío: no se ejecuta ninguna reparación."; return 1; }
 
     stk_limpiar
     stk_header
@@ -462,10 +467,26 @@ punto_entrada() {
         return 0
     fi
 
+    # Al volver de un menú FZF puede quedar un Enter pendiente en el tty: si
+    # no se descarta, la primera confirmación se consume sola y el módulo
+    # parece no haber hecho nada. Se vacía el buffer antes de empezar.
+    if : </dev/tty 2>/dev/null; then
+        local descartados=0
+        while [ "$descartados" -lt 20 ] && IFS= read -r -t 0.05 -n 1 _ </dev/tty 2>/dev/null; do
+            descartados=$(( descartados + 1 ))
+        done
+    fi
+
+    local rc=0
     detectar_gestores
-    reparar_gestor "$gestor"
-    registrar_log "$LOG_INFO" "REPAIR4ME finalizado."
+    reparar_gestor "$gestor" || rc=$?
+
+    echo ""
+    nota "Pasos ejecutados: $PASOS_EJECUTADOS · informes en $REPORT_DIR"
+    registrar_log "$LOG_INFO" "REPAIR4ME finalizado (pasos ejecutados: $PASOS_EJECUTADOS, código $rc)."
+    stk_volver_menu "Presione Enter para volver al menú de Software..."
     stk_salir "REPAIR4ME" "Saliendo de REPAIR4ME..."
+    return "$rc"
 }
 
 # Permite `source repair4me.sh` en pruebas sin disparar la reparación.

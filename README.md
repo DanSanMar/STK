@@ -4,7 +4,7 @@
 <img width="500" height="300" alt="STK Banner" src="https://github.com/DanSanMar/STK/blob/main/img/Pasted%20Image.png" />
 
 <!-- ETIQUETAS ESENCIALES -->
-![Version](https://img.shields.io/badge/versión-7.1.8-blue?style=flat-square&logo=github)
+![Version](https://img.shields.io/badge/versión-7.1.9-blue?style=flat-square&logo=github)
 ![Estado](https://img.shields.io/badge/estado-En%20Desarrollo-yellow?style=flat-square&logo=github)
 ![Linux](https://img.shields.io/badge/plataforma-Linux-success?style=flat-square&logo=linux)
 ![Bash](https://img.shields.io/badge/bash-4.0+-brightgreen?style=flat-square&logo=gnu-bash)
@@ -13,7 +13,7 @@
 ![GitHub stars](https://img.shields.io/github/stars/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 ![GitHub last commit](https://img.shields.io/github/last-commit/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 
-# 🛠️ STK - System Tool Kit (v7.1.8)
+# 🛠️ STK - System Tool Kit (v7.1.9)
 
 </div>
 
@@ -198,7 +198,11 @@ Si ya has clonado STK, ejecuta `sudo ./stk2.sh` y elige `s` cuando falten herram
 
 ## 📝 Registro de Cambios
 
-### 📝 v7.1.8 (Actual)
+### 📝 v7.1.9 (Actual)
+* **REPAIR4ME no parece cerrarse en vacío:** Al volver de un menú FZF podía quedar un Enter pendiente en el tty que consumía la primera confirmación; con un solo paso (p. ej. `pacman -Qkk`) el módulo terminaba al instante y el padre limpiaba la pantalla. Ahora se descarta ese Enter sobrante antes de empezar.
+* **Resultado visible:** Al terminar se muestra siempre un resumen (`Pasos ejecutados`, ruta de informes) y una pausa antes de volver a Software, de modo que no se pierde la salida aunque el menú padre redibuje.
+
+### 📝 v7.1.8
 * **Módulo `repair4me.sh`:** Se extrae de UNLOCK4ME toda la lógica de verificación y reparación (mapa multi-distro, extracción de paquetes, remediación, timeouts, informes y bitácora) y se convierte en un módulo independiente con cabecera propia. UNLOCK4ME lo invoca como hijo desde su opción «Reparar gestor» y desde el final del asistente.
 * **Software y actualizaciones:** La opción 2 llama ahora a `ejecutar_repair4me` en lugar de `unlock4me --reparar`, de modo que al cerrar se vuelve al submenú de Software y no aparece el menú de Mantenimiento/UNLOCK4ME.
 * **Indicador de progreso:** Latido cada segundo en `/dev/tty` (`⏱ fase · Ns`) durante los comandos largos; se limpia al terminar y se muestra la duración. Sin TTY no se dibuja nada.
