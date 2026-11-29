@@ -429,12 +429,39 @@ stk_actualizar() {
         else cat >> "$LOG_TEMP_ACT"
         fi
     }
+    # Muestra un comando por fase. Quita el envoltorio "timeout ..." y deja
+    # el comando real; el timeout se explica aparte como tiempo límite.
     act_cmd() {
-        local desc="$1"; shift
+        local desc="$1" linea cmd="" palabra en_timeout=false segundos=""
+        shift
+        for palabra in "$@"; do
+            if [ "$palabra" = timeout ] && [ -z "$cmd" ]; then
+                en_timeout=true
+                continue
+            fi
+            if [ "$en_timeout" = true ]; then
+                case "$palabra" in
+                    --kill-after=*) continue ;;
+                    -k) continue ;;
+                esac
+                if [[ "$palabra" =~ ^[0-9]+s?$ ]]; then
+                    segundos="${palabra%s}"
+                    en_timeout=false
+                    continue
+                fi
+                en_timeout=false
+            fi
+            cmd="${cmd:+$cmd }$palabra"
+        done
+        [ -z "$cmd" ] && cmd="$*"
         pintar "$AZUL_BRILLANTE" "   ➤ $desc"
-        printf '   %bComando:%b %s\n' "${GRIS_CLARO:-}" "${RESET:-}" "$*"
-        printf '[STK] CMD: %s\n' "$*" >> "$LOG_TEMP_ACT"
-        registrar_log "$LOG_INFO" "[AUTO] CMD: $*"
+        printf '   %b$%b %s\n' "${VERDE_BRILLANTE:-}" "${RESET:-}" "$cmd"
+        if [ -n "$segundos" ]; then
+            printf '   %b└ límite de tiempo: %ss (timeout; evita que se cuelgue)%b\n' \
+                "${GRIS_CLARO:-}" "$segundos" "${RESET:-}"
+        fi
+        printf '[STK] CMD: %s\n' "$cmd" >> "$LOG_TEMP_ACT"
+        registrar_log "$LOG_INFO" "[AUTO] CMD: $cmd"
     }
     local -a TMO_UP=() TMO_UPG=() TMO_DPKG=() TMO_EXTRA=()
     stk_timeout_fase TMO_UP "$AUTO_TIMEOUT_UPDATE"

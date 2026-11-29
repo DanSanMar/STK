@@ -4,7 +4,7 @@
 <img width="500" height="300" alt="STK Banner" src="https://github.com/DanSanMar/STK/blob/main/img/Pasted%20Image.png" />
 
 <!-- ETIQUETAS ESENCIALES -->
-![Version](https://img.shields.io/badge/versión-7.1.21-blue?style=flat-square&logo=github)
+![Version](https://img.shields.io/badge/versión-7.1.22-blue?style=flat-square&logo=github)
 ![Estado](https://img.shields.io/badge/estado-En%20Desarrollo-yellow?style=flat-square&logo=github)
 ![Linux](https://img.shields.io/badge/plataforma-Linux-success?style=flat-square&logo=linux)
 ![Bash](https://img.shields.io/badge/bash-4.0+-brightgreen?style=flat-square&logo=gnu-bash)
@@ -13,7 +13,7 @@
 ![GitHub stars](https://img.shields.io/github/stars/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 ![GitHub last commit](https://img.shields.io/github/last-commit/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 
-# 🛠️ STK - System Tool Kit (v7.1.21)
+# 🛠️ STK - System Tool Kit (v7.1.22)
 
 </div>
 
@@ -198,7 +198,10 @@ Si ya has clonado STK, ejecuta `sudo ./stk2.sh` y elige `s` cuando falten herram
 
 ## 📝 Registro de Cambios
 
-### 📝 v7.1.21 (Actual)
+### 📝 v7.1.22 (Actual)
+* **Comandos por fase más legibles:** En modo auto se muestra el comando real precedido de `$` (como se escribiría en la terminal) y el envoltorio `timeout` ya no aparece mezclado: se sustituye por una línea `└ límite de tiempo: Ns (timeout; evita que se cuelgue)`. El comando exacto con timeout sigue en el log de detalle y en la bitácora.
+
+### 📝 v7.1.21
 * **Pausa antes del resumen en modo auto:** El flujo se detiene antes de mostrar el informe y resumen final; tras pulsar Enter se limpia la pantalla y se presenta el resumen, para que no haya que subir a revisarlo.
 * **Comandos de actualización más claros:** Se corrige el formato de la línea «Comando:» (colores con `%b`) y el comando ejecutado se guarda también en el log de detalle de la sesión.
 * **Dashboard Update:** Si la caché de estado de actualizaciones está fría o no disponible, muestra `N/D` en vez de `?`.
