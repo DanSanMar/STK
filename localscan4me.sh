@@ -38,8 +38,8 @@ if [ -r "$SCRIPT_DIR/stk_ui_lib.sh" ]; then
     set -u
 fi
 
-V="${STK_VERSION:-7.0.0}"
-ver="v ${STK_VERSION:-7.0.0} · LOCALSCAN4ME"
+V="${STK_VERSION:?STK_VERSION no definida; carga stk_ui_lib.sh}"
+ver="v ${V} · LOCALSCAN4ME"
 STK_MODULO="LOCALSCAN4ME"
 stk_init "LOCALSCAN4ME" "$V" "LOCAL NETWORK DASHBOARD"
 

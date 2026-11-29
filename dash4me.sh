@@ -45,7 +45,7 @@ ROJO_GPU='\e[38;5;209m'       # Rojo para alta temperatura
 CIAN_GPU='\e[38;5;94m'        # Cian para GPU en general
 AZUL_GRISACEO='\e[38;5;244m'  # Gris azulado para util
 
-VER="v${STK_VERSION:-7.0.0}"
+VER="v${STK_VERSION:?STK_VERSION no definida; carga stk_ui_lib.sh}"
 
 dibujar_barra() {
     local valor=$1

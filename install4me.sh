@@ -10,8 +10,8 @@ SELF_PATH="$SCRIPT_DIR/$(basename "${BASH_SOURCE[0]}")"
 source "$SCRIPT_DIR/stk_header.sh"
 [ -r "$SCRIPT_DIR/stk_ui_lib.sh" ] && source "$SCRIPT_DIR/stk_ui_lib.sh"
 
-V="${STK_VERSION:-7.0.0}"
-ver="v ${STK_VERSION:-7.0.0} · INSTALL4ME"
+V="${STK_VERSION:?STK_VERSION no definida; carga stk_ui_lib.sh}"
+ver="v ${V} · INSTALL4ME"
 STK_MODULO="INSTALL4ME"
 
 # Uso interno: FZF puede pedir la cabecera en caliente con bg-transform-header

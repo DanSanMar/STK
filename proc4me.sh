@@ -20,8 +20,8 @@ fi
 STK_UI_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)/stk_ui_lib.sh"
 [ -r "$STK_UI_LIB" ] && source "$STK_UI_LIB"
 
-V="${STK_VERSION:-7.0.0}"
-ver="v ${STK_VERSION:-7.0.0} · PROC4ME"
+V="${STK_VERSION:?STK_VERSION no definida; carga stk_ui_lib.sh}"
+ver="v ${V} · PROC4ME"
 STK_MODULO="PROC4ME"
 
 # --- CONFIGURACIÓN DE COLORES (Estilo STK / dash4me) ---

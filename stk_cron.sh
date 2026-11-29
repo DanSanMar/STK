@@ -40,7 +40,7 @@ if [ -r "$SCRIPT_DIR/stk_ui_lib.sh" ]; then
     source "$SCRIPT_DIR/stk_ui_lib.sh"
 fi
 
-ver="v ${STK_VERSION:-7.0.0} · CRON"
+ver="v ${STK_VERSION:?STK_VERSION no definida; carga stk_ui_lib.sh} · CRON"
 STK_MODULO="CRON"
 
 # Mini dashboard del módulo: info específica, compacta y coloreada.

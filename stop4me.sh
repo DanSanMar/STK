@@ -20,8 +20,8 @@ if [ -r "$STK_UI_LIB" ]; then
     source "$STK_UI_LIB"
 fi
 
-V="${STK_VERSION:-7.0.0}"
-ver="v ${STK_VERSION:-7.0.0} · STOP4ME"
+V="${STK_VERSION:?STK_VERSION no definida; carga stk_ui_lib.sh}"
+ver="v ${V} · STOP4ME"
 STK_MODULO="STOP4ME"
 
 # --- CONFIGURACIÓN DE COLORES (Estilo STK / dash4me) ---
