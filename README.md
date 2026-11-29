@@ -51,6 +51,9 @@
 * **Actualización con dos perfiles:** `stk_auto_lib.sh` separa el **perfil auto** (directo, una sola pasada, sin preguntas, `upgrade` —nunca `full-upgrade` por defecto—, sin `dpkg --configure -a` automático, timeouts por fase con `SIGKILL` de respaldo, stdin `/dev/null` y fd del lock cerrado en los hijos) del **perfil manual profesional** (menú con perfiles Personal/Servidor/Personalizado: estrategia `upgrade`/`full-upgrade`/simulación, Flatpak/Snap, autoremove, caché y política de reparación dpkg, con confirmación previa). Ambos comparten lock, preflight y bitácora. El modo auto muestra un latido de progreso en TTY y registra inicio/fin/código/duración de cada fase con etiqueta `[AUTO]` o `[MANUAL]`; el resumen final incluye las duraciones por fase.
 * **Snap y Flatpak son opcionales:** Si el comando no está instalado, STK omite ese bloque sin error. En el perfil auto se pueden desactivar con `AUTO_FLATPAK_UPDATE=false` y `AUTO_SNAP_REFRESH=false`. Para Snap se comprueba primero si hay paquetes instalados y se usa `snap refresh --list` (solo lectura) para no refrescar si no hay nada pendiente. **Snap no es necesario para las instantáneas de STK**: `stk_snapshot` usa `snapper`, `timeshift` o, como mínimo, una lista de paquetes en `/var/lib/stk/snapshots`, y funciona igual en ext4, XFS o btrfs.
 ---
+<div align="center">
+<img width="500" height="300" alt="Información STK" src="https://github.com/DanSanMar/STK/blob/main/img/2.png" />
+</div>
 
 ## 🏗️ Arquitectura y Robustez Técnica
 
@@ -113,9 +116,6 @@ El script lee las variables de `/etc/os-release` con lógica de caída escalonad
 * **Analizador de Servicios (JOBS4ME):** Dashboard de servicios, consumo y tareas programadas con veredictos interpretados y explorador FZF.
 * **Monitor de Disco (HARD4ME v1.2):** Salud SMART/NVMe con veredicto explicado, capacidad e inodos, rendimiento por dispositivo, capas (LVM/RAID/Btrfs/ZFS/LUKS/swap), temperatura y top de espacio bajo demanda. Usa la cabecera compartida `stk_header.sh` y un dashboard adaptable a terminales estrechas. Solo lectura; si faltan `smartctl`/`nvme` pregunta antes de instalar y puede degradar a `N/D` sin root. Se accede desde **Información → 3. Disco y almacenamiento** o con `-D, --disk`.
 
-<div align="center">
-<img width="500" height="300" alt="Información STK" src="https://github.com/DanSanMar/STK/blob/main/img/2.png" />
-</div>
 
 ### 📦 Gestión de Software
 * **Sincronización Multidistro:** Actualización centralizada para `apt`, `pacman`, `dnf`, `zypper`, además de gestores secundarios como `flatpak` y `snap`.
