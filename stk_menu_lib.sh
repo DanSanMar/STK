@@ -218,7 +218,7 @@ menu_software() {
         if [[ $? -ne 0 || "$accion" == *"Volver"* ]]; then break; fi
         case ${accion%%.*} in
             1) Actualizar_sistema ;;
-            2) ejecutar_unlock4me_reparar ;;
+            2) ejecutar_repair4me ;;
             3)
                 # Instalador por categorías + gestión rápida por nombre.
                 while true; do

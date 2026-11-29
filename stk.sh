@@ -3084,8 +3084,8 @@ ejecutar_jobs4me()      { stk_ejecutar_modulo "jobs4me"      "tui"    "$@"; }
 ejecutar_hard4me()      { stk_ejecutar_modulo "hard4me"      "tui"    "$@"; }
 ejecutar_install4me()   { stk_ejecutar_modulo "install4me"   "normal" "$@"; }
 ejecutar_localscan4me() { stk_ejecutar_modulo "localscan4me" "normal" "$@"; }
-ejecutar_unlock4me()         { stk_ejecutar_modulo "unlock4me" "normal" "$@"; }
-ejecutar_unlock4me_reparar() { stk_ejecutar_modulo "unlock4me" "normal" "--reparar"; }
+ejecutar_unlock4me() { stk_ejecutar_modulo "unlock4me" "normal" "$@"; }
+ejecutar_repair4me() { stk_ejecutar_modulo "repair4me" "normal" "$@"; }
 ejecutar_stk_cron()     { stk_ejecutar_modulo "stk_cron"     "normal" "$@"; }
 
 menu() {

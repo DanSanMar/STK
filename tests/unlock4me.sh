@@ -78,41 +78,5 @@ escanear_locks() { LOCK_RUTA=(); LOCK_GESTOR=(); LOCK_POSEEDOR=(); LOCK_FECHA=()
 escanear_procesos; escanear_locks; calcular_veredicto
 check "veredicto libre" "$DIAG_ESTADO" "libre"
 
-printf '=== verificacion y remediacion guiada ===\n'
-es_verificador 'pacman -Qkk' && v=si || v=no
-check "pacman -Qkk es verificador" "$v" "si"
-es_verificador 'rpm --rebuilddb' && v=si || v=no
-check "rpm --rebuilddb no es verificador" "$v" "no"
-paquetes=$(extraer_paquetes_pacman 'advertencia: electron43: x
-advertencia: electron43: y')
-check "extraer paquetes pacman sin duplicados" "$paquetes" "electron43"
-cmd=$(comando_remediacion pacman "electron43")
-check "remediacion pacman" "$cmd" "pacman -S electron43"
-cmd=$(comando_remediacion dnf "bash coreutils")
-check "remediacion dnf" "$cmd" "dnf -y reinstall bash coreutils"
-cmd=$(comando_remediacion apt "bash")
-check "remediacion apt" "$cmd" "apt-get install --reinstall -y bash"
-
-es_verificador 'dpkg -V' && v=si || v=no
-check "dpkg -V es verificador" "$v" "si"
-reparaciones_de apt | grep -q 'dpkg -V' && v=si || v=no
-check "apt incluye verificacion de archivos" "$v" "si"
-reparaciones_de dnf | grep -q 'rpm -Va --quiet' && v=si || v=no
-check "dnf incluye verificacion de archivos" "$v" "si"
-reparaciones_de zypper | grep -q 'rpm -Va --quiet' && v=si || v=no
-check "zypper incluye verificacion de archivos" "$v" "si"
-reparaciones_de apk | grep -q 'apk audit' && v=si || v=no
-check "apk incluye auditoria" "$v" "si"
-
-dpkg() { printf 'bash: /usr/bin/bash\n'; }
-paquetes=$(extraer_paquetes_deb '??5?????? c /usr/bin/bash')
-check "extraer paquetes deb" "$paquetes" "bash"
-
-confirmar() { return 1; }
-ejecutar_paso() { printf 'EJECUTADO\n'; }
-salida_remed=$(ofrecer_remediacion pacman 'advertencia: electron43: x' 2>&1)
-case "$salida_remed" in *EJECUTADO*) executa=si ;; *) executa=no ;; esac
-check "remediacion rechazada no se ejecuta" "$executa" "no"
-
 printf '\nResultado: %s\n' "$([ "$falla" -eq 0 ] && echo OK || echo FALLIDO)"
 exit "$falla"

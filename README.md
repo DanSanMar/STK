@@ -4,7 +4,7 @@
 <img width="500" height="300" alt="STK Banner" src="https://github.com/DanSanMar/STK/blob/main/img/Pasted%20Image.png" />
 
 <!-- ETIQUETAS ESENCIALES -->
-![Version](https://img.shields.io/badge/versión-7.1.7-blue?style=flat-square&logo=github)
+![Version](https://img.shields.io/badge/versión-7.1.8-blue?style=flat-square&logo=github)
 ![Estado](https://img.shields.io/badge/estado-En%20Desarrollo-yellow?style=flat-square&logo=github)
 ![Linux](https://img.shields.io/badge/plataforma-Linux-success?style=flat-square&logo=linux)
 ![Bash](https://img.shields.io/badge/bash-4.0+-brightgreen?style=flat-square&logo=gnu-bash)
@@ -13,7 +13,7 @@
 ![GitHub stars](https://img.shields.io/github/stars/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 ![GitHub last commit](https://img.shields.io/github/last-commit/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 
-# 🛠️ STK - System Tool Kit (v7.1.7)
+# 🛠️ STK - System Tool Kit (v7.1.8)
 
 </div>
 
@@ -40,6 +40,7 @@
 * **Mejoras de la v.6.6.6:** `hard4me.sh`, dashboard de monitorización del disco con salud SMART/NVMe, veredictos interpretados, capacidad e inodos, rendimiento, capas (LVM/RAID/Btrfs/ZFS/LUKS/swap) y temperatura. Solo lectura, sin exigir root, con instalación de dependencias bajo pregunta.
 * **Mejoras de la v.6.6.7:** `hard4me.sh` v1.1 adopta la cabecera compartida `stk_header.sh` (la misma que `install4me`), con modos completo/normal/compacto y FZF unificado; la búsqueda de directorios usa rutas seguras con `du -x` y `timeout`, y el dashboard se adapta a terminales estrechas sin desbordes.
 * **Corrección de la v.6.6.8:** El explorador `[f]` de `hard4me` v1.2 vuelve a mostrar la cabecera (`stk_header` + `stk_header_cmd`), perdida al migrar; con un solo disco muestra el detalle directamente en lugar de un FZF inútil.
+* **Nuevo en la v.7.1.8: REPAIR4ME.** La reparación/verificación de gestores se extrae a un módulo propio e independiente (`repair4me.sh`). **Software y actualizaciones → 2. Reparar gestor** abre REPAIR4ME (ya no el menú de Mantenimiento/UNLOCK4ME); al cerrar vuelve directamente al submenú de Software. UNLOCK4ME reutiliza REPAIR4ME desde su opción «Reparar gestor» y desde el final del asistente. Los comandos largos muestran un latido de progreso en `/dev/tty` con el tiempo transcurrido, y guardan su informe en `/var/log/repair4me/`.
 * **Mejoras de la v.7.1.7 en UNLOCK4ME:** **Software y actualizaciones → 2. Reparar gestor (UNLOCK4ME)** ejecuta solo la reparación/verificación del gestor, sin el desbloqueo completo. «Gestionar programas» pasa a ser la opción 3 y «Volver» la 4; el asistente completo sigue en **Mantenimiento → 5** y en `-U, --unlock`. El módulo admite `--reparar` para esta acción directa.
 * **Mejoras de la v.7.1.5 en UNLOCK4ME:** La verificación de integridad se extiende a todos los gestores —`dpkg --audit` + `dpkg -V` (APT), `dnf check` + `rpm -Va` (DNF/RPM), `pacman -Qkk`, `zypper verify` + `rpm -Va`, `apk audit` y `rpm-ostree status`— y, cuando detecta paquetes concretos con incidencias, **continúa con una remediación guiada** (`apt-get install --reinstall`, `dnf -y reinstall`, `pacman -S`, `zypper install --force`), siempre con confirmación `s/N` y aviso de posible sobrescritura de configuración.
 * **Nuevo en la v.7.1.3: UNLOCK4ME.** Desbloqueo guiado, multi-distro y explicativo para gestores bloqueados (`apt`/dpkg, `dnf`/RPM, `pacman`, `zypper`, `apk` y `rpm-ostree`). Diagnostica en solo lectura, espera, propone `SIGTERM` → `SIGKILL` confirmados, retira locks **solo si no hay PID vivo**, repara según gestor y verifica. Nunca mata procesos en estado D, no reinicia servicios ni el sistema. Se accede desde **Mantenimiento → 5. Desbloqueo guiado de gestores** o con `-U, --unlock`; el modo auto y el cron solo muestran una pista informativa, nunca desbloquean por su cuenta.
@@ -121,6 +122,9 @@ El script lee las variables de `/etc/os-release` con lógica de caída escalonad
 * **Instalación Segura:** Instalación y purga completa de aplicaciones con validación estricta de entradas para prevenir inyecciones de comandos.
 * **Instalador por Categorías:** `install4me.sh` ofrece aplicaciones organizadas por escritorio, desarrollo, sistemas, seguridad y utilidades, con fuentes híbridas (repositorios nativos, Flatpak, GitHub y AUR) y soporte para sistemas inmutables. Se accede desde **Software → 2. Instalador por categorías**.
 
+### 🔧 Reparación de Gestores (REPAIR4ME)
+* **Reparación guiada multi-distro:** Módulo independiente que verifica y repara `apt`/dpkg, DNF/RPM, `pacman`, `zypper`, `apk` y consulta `rpm-ostree` (solo lectura). Muestra un latido de progreso mientras corre cada comando, identifica paquetes con incidencias y propone reinstalarlos con confirmación. Se accede desde **Software y actualizaciones → 2. Reparar gestor**; UNLOCK4ME lo reutiliza desde Mantenimiento. Admite `--gestor|-g` y `--help`.
+
 ### ⚙️ Administración y Servicios
 * **Gestión de Usuarios:** Creación, edición y eliminación interactiva mediante `fzf` de usuarios estándar (UID >= 1000) con asignación dinámica de grupos administrativos (`sudo`/`wheel`).
 * **Control de Systemd:** Explorador visual de servicios del sistema (activos, fallidos o búsqueda manual) con acciones para iniciar, detener, reiniciar y revisar la bitácora con `journalctl`.
@@ -130,7 +134,7 @@ El script lee las variables de `/etc/os-release` con lógica de caída escalonad
 </div>
 
 ### 🧹 Mantenimiento, Tareas y Copias de Seguridad
-* **Desbloqueo guiado de gestores (UNLOCK4ME):** Cuando `apt`/dpkg, `dnf`, `pacman`, `zypper`, `apk` o `rpm-ostree` quedan bloqueados, muestra un asistente paso a paso con la cabecera compartida de STK: diagnóstico (procesos, locks, usuario, estado y tiempo), espera de 60 s, `TERM` → `KILL` con confirmación `s/N`, retirada de locks huérfanos, reparación específica del gestor (`dpkg --configure -a`, `apt-get -f install`, `dnf check`, `rpm --rebuilddb`, `pacman -Qkk`, `zypper verify`, `apk fix`) y verificación final. Tras una verificación con avisos identifica los paquetes implicados y ofrece reinstalarlos de forma guiada. Los informes completos de cada paso se guardan en `/var/log/unlock4me/`. Requiere root; sin TTY solo informa. Todo queda en la bitácora. El asistente completo se accede desde **Mantenimiento → 5. Desbloqueo guiado de gestores** o con `-U, --unlock`; desde **Software y actualizaciones → 2. Reparar gestor** se lanza solo la reparación (`unlock4me.sh --reparar`).
+* **Desbloqueo guiado de gestores (UNLOCK4ME):** Cuando `apt`/dpkg, `dnf`, `pacman`, `zypper`, `apk` o `rpm-ostree` quedan bloqueados, muestra un asistente paso a paso con la cabecera compartida de STK: diagnóstico (procesos, locks, usuario, estado y tiempo), espera de 60 s, `TERM` → `KILL` con confirmación `s/N`, retirada de locks huérfanos, reparación específica del gestor (`dpkg --configure -a`, `apt-get -f install`, `dnf check`, `rpm --rebuilddb`, `pacman -Qkk`, `zypper verify`, `apk fix`) y verificación final. Tras una verificación con avisos identifica los paquetes implicados y ofrece reinstalarlos de forma guiada. La reparación se delega en REPAIR4ME, que guarda sus informes en `/var/log/repair4me/`. Requiere root; sin TTY solo informa. Todo queda en la bitácora. El asistente completo se accede desde **Mantenimiento → 5. Desbloqueo guiado de gestores** o con `-U, --unlock`; desde **Software y actualizaciones → 2. Reparar gestor** se abre directamente REPAIR4ME.
 * **Limpieza segura (modo auto):** Solo cachés del gestor, logs del journal con más de 7 días y miniaturas sin uso; no desinstala paquetes ni toca papeleras ni archivos personales. Muestra siempre lo que va a hacer.
 * **Limpieza completa (menú / `-c`):** Añade `autoremove` (sin `--purge`), paquetes huérfanos y vaciado de papeleras, este último con confirmación explícita e irreversible.
 * **Motor COPY4ME & Backups:** 
@@ -194,7 +198,13 @@ Si ya has clonado STK, ejecuta `sudo ./stk2.sh` y elige `s` cuando falten herram
 
 ## 📝 Registro de Cambios
 
-### 📝 v7.1.7 (Actual)
+### 📝 v7.1.8 (Actual)
+* **Módulo `repair4me.sh`:** Se extrae de UNLOCK4ME toda la lógica de verificación y reparación (mapa multi-distro, extracción de paquetes, remediación, timeouts, informes y bitácora) y se convierte en un módulo independiente con cabecera propia. UNLOCK4ME lo invoca como hijo desde su opción «Reparar gestor» y desde el final del asistente.
+* **Software y actualizaciones:** La opción 2 llama ahora a `ejecutar_repair4me` en lugar de `unlock4me --reparar`, de modo que al cerrar se vuelve al submenú de Software y no aparece el menú de Mantenimiento/UNLOCK4ME.
+* **Indicador de progreso:** Latido cada segundo en `/dev/tty` (`⏱ fase · Ns`) durante los comandos largos; se limpia al terminar y se muestra la duración. Sin TTY no se dibuja nada.
+* **Pruebas:** Nuevo `tests/repair4me.sh` con las invariantes de verificación/remediación, separado de `tests/unlock4me.sh`.
+
+### 📝 v7.1.7
 * **Acción directa en Software:** `Software y actualizaciones → 2. Reparar gestor (UNLOCK4ME)` lanza únicamente la reparación/verificación del gestor (`unlock4me.sh --reparar`), sin diagnóstico de bloqueos, espera ni señales. Se reordena el submenú (`Gestionar programas` → 3, `Volver` → 4).
 * **El asistente completo no cambia:** sigue en `Mantenimiento → 5. Desbloqueo guiado de gestores` y en `-U, --unlock`; se añade `--reparar` a la ayuda del módulo.
 * **Robustez:** `confirmar` comprueba que `/dev/tty` se puede abrir realmente (no solo que exista) antes de pedir confirmación; sin terminal de control se rechaza la acción con aviso en lugar de intentar leer.
