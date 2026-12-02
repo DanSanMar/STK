@@ -7,6 +7,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STK="$DIR/stk.sh"
 UI_LIB="$DIR/stk_ui_lib.sh"
 MENU_LIB="$DIR/stk_menu_lib.sh"
+AUTO_LIB="$DIR/stk_auto_lib.sh"
 
 fallos=0
 ok()    { echo "[OK]     $1"; }
@@ -27,8 +28,15 @@ for lib in "$UI_LIB" "$MENU_LIB"; do
     fi
 done
 
-# 1. Sintaxis de todos los archivos
-for f in "${TODOS[@]}"; do
+# 1. Sintaxis de todos los archivos (la lib auto repite registrar_log/pintar
+# de forma condicional, por eso solo se valida su sintaxis).
+TODOS_SINTAXIS=("${TODOS[@]}")
+if [ -r "$AUTO_LIB" ]; then
+    TODOS_SINTAXIS+=("$AUTO_LIB")
+else
+    mal "No se encuentra $(basename "$AUTO_LIB")"
+fi
+for f in "${TODOS_SINTAXIS[@]}"; do
     if bash -n "$f" 2>/dev/null; then
         ok "bash -n $(basename "$f")"
     else

@@ -1,0 +1,135 @@
+#!/bin/bash
+# ==============================================================================
+# tests/stk_auto_lib.sh - invariantes de la biblioteca del modo automático
+# Cubre el resumen de progreso y la clasificación/limpieza del lock de pacman.
+# No necesita root ni terminal interactiva.
+# Uso: bash tests/stk_auto_lib.sh
+# ==============================================================================
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." >/dev/null 2>&1 && pwd)"
+# La bitácora real exige root; en las pruebas el registro es un no-op.
+registrar_log() { :; }
+# shellcheck source=../stk_auto_lib.sh
+source "$DIR/stk_auto_lib.sh" >/dev/null 2>&1
+
+falla=0
+check() {
+    if [ "$2" = "$3" ]; then
+        printf '  OK   %s\n' "$1"
+    else
+        printf '  FAIL %s: esperado [%s], obtenido [%s]\n' "$1" "$3" "$2"
+        falla=1
+    fi
+}
+
+TMP_TEST=$(mktemp -d "${TMPDIR:-/tmp}/stk-auto-test.XXXXXX")
+trap 'rm -rf "$TMP_TEST"' EXIT
+
+# El parser deja el resultado en STK_RESUMEN y devuelve 0/1 (sin forks).
+resumen() {
+    stk_progreso_resumen_linea "$1" "$2"
+    printf '%s' "$STK_RESUMEN"
+}
+
+printf '=== resumen de progreso (pacman) ===\n'
+check "contador de paquete" \
+    "$(resumen pacman '(37/212) upgrading firefox')" \
+    '(37/212) upgrading firefox'
+check "total de paquetes" \
+    "$(resumen pacman 'Packages (12) foo-1.0-1  bar-2.0-1')" \
+    '12 paquete(s) por cambiar'
+check "sincronizacion" \
+    "$(resumen pacman ':: Synchronizing package databases...')" \
+    'sincronizando bases de datos'
+check "hooks posteriores" \
+    "$(resumen pacman ':: Running post-transaction hooks...')" \
+    'ejecutando hooks posteriores'
+check "descarga pacman" \
+    "$(resumen pacman ' foo-1.2-3-x86_64 downloading...')" \
+    'descargando foo-1.2-3-x86_64'
+check "linea de apt no se interpreta como pacman" \
+    "$(resumen pacman 'Unpacking firefox (120.0-1)')" \
+    ''
+
+printf '=== resumen de progreso (apt/dnf/zypper) ===\n'
+check "unpacking apt" \
+    "$(resumen apt 'Unpacking firefox (120.0-1)')" \
+    'Unpacking firefox'
+check "setting up apt" \
+    "$(resumen apt 'Setting up firefox (120.0-1)')" \
+    'Setting up firefox'
+check "descarga apt" \
+    "$(resumen apt 'Get:1 http://deb.debian.org/debian bookworm/main amd64 firefox amd64 120.0-1 [70.0 MB]')" \
+    'descargando firefox'
+check "upgrading dnf" \
+    "$(resumen dnf '  Upgrading        : firefox-120.0-1.fc39.x86_64')" \
+    'Upgrading firefox-120.0-1.fc39.x86_64'
+check "installing zypper" \
+    "$(resumen zypper '(1/3) Installing: firefox-120.0-1.x86_64')" \
+    '(1/3) Installing: firefox-120.0-1.x86_64'
+
+printf '=== deteccion de avisos ===\n'
+stk_progreso_es_aviso apt 'E: Sub-process /usr/bin/dpkg returned an error code (1)' && v=si || v=no
+check "error apt" "$v" "si"
+stk_progreso_es_aviso pacman 'error: failed to commit transaction (conflicting files)' && v=si || v=no
+check "error pacman" "$v" "si"
+stk_progreso_es_aviso pacman '(37/212) upgrading firefox' && v=si || v=no
+check "progreso pacman no es aviso" "$v" "no"
+stk_progreso_es_aviso apt 'Unpacking firefox (120.0-1)' && v=si || v=no
+check "accion apt no es aviso" "$v" "no"
+
+printf '=== formato de duracion ===\n'
+check "segundos" "$(stk_formato_duracion 5)" "5s"
+check "minutos" "$(stk_formato_duracion 65)" "01:05"
+check "horas" "$(stk_formato_duracion 3661)" "1:01:01"
+
+printf '=== estado del gestor y lock de pacman ===\n'
+Package=pacman
+STK_GESTOR_LOCK_PACMAN="$TMP_TEST/db.lck"
+proceso_vivo=1   # 1 = sin proceso (return 1)
+
+stk_gestor_proceso() { return "$proceso_vivo"; }
+stk_pacman_proceso() { return "$proceso_vivo"; }
+
+rm -f "$STK_GESTOR_LOCK_PACMAN"
+stk_gestor_estado; estado=$?
+check "libre sin lock ni proceso" "$estado" "0"
+
+printf 'x' > "$STK_GESTOR_LOCK_PACMAN"
+stk_gestor_estado; estado=$?
+check "bloqueado con lock huerfano" "$estado" "2"
+
+proceso_vivo=0
+stk_gestor_estado; estado=$?
+check "ocupado con proceso vivo" "$estado" "1"
+
+proceso_vivo=1
+inicio=$(( $(date +%s) - 10 ))
+stk_pacman_lock_limpiar_propio true "$inicio"; limpio=$?
+[ -e "$STK_GESTOR_LOCK_PACMAN" ] && queda=si || queda=no
+check "no retira un lock preexistente" "$limpio" "1"
+check "el lock preexistente sigue ahi" "$queda" "si"
+
+proceso_vivo=0
+stk_pacman_lock_limpiar_propio false "$inicio"; limpio=$?
+[ -e "$STK_GESTOR_LOCK_PACMAN" ] && queda=si || queda=no
+check "no retira con proceso vivo" "$limpio" "1"
+check "el lock con proceso sigue ahi" "$queda" "si"
+
+proceso_vivo=1
+stk_pacman_lock_limpiar_propio false "$(( $(date +%s) + 100 ))"; limpio=$?
+[ -e "$STK_GESTOR_LOCK_PACMAN" ] && queda=si || queda=no
+check "no retira si el lock es anterior al inicio" "$limpio" "1"
+check "el lock ajeno sigue ahi" "$queda" "si"
+
+stk_pacman_lock_limpiar_propio false "$inicio"; limpio=$?
+[ -e "$STK_GESTOR_LOCK_PACMAN" ] && queda=si || queda=no
+check "retira el lock propio" "$limpio" "0"
+check "el lock propio desaparece" "$queda" "no"
+
+echo ""
+if [ "$falla" -eq 0 ]; then
+    echo "RESULTADO: OK"
+    exit 0
+fi
+echo "RESULTADO: $falla fallo(s)"
+exit 1

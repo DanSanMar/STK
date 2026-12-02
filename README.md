@@ -4,7 +4,7 @@
 <img width="500" height="300" alt="STK Banner" src="https://github.com/DanSanMar/STK/blob/main/img/1.png" />
 
 <!-- ETIQUETAS ESENCIALES -->
-![Version](https://img.shields.io/badge/versión-7.1.25-blue?style=flat-square&logo=github)
+![Version](https://img.shields.io/badge/versión-7.1.26-blue?style=flat-square&logo=github)
 ![Estado](https://img.shields.io/badge/estado-En%20Desarrollo-yellow?style=flat-square&logo=github)
 ![Linux](https://img.shields.io/badge/plataforma-Linux-success?style=flat-square&logo=linux)
 ![Bash](https://img.shields.io/badge/bash-4.0+-brightgreen?style=flat-square&logo=gnu-bash)
@@ -13,7 +13,7 @@
 ![GitHub stars](https://img.shields.io/github/stars/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 ![GitHub last commit](https://img.shields.io/github/last-commit/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 
-# 🛠️ STK - System Tool Kit (v7.1.25)
+# 🛠️ STK - System Tool Kit (v7.1.26)
 
 </div>
 
@@ -202,7 +202,14 @@ Si ya has clonado STK, ejecuta `sudo ./stk.sh` y elige `s` cuando falten herrami
 
 ## 📝 Registro de Cambios
 
-### 📝 v7.1.25 (Actual)
+### 📝 v7.1.26 (Actual)
+* **Progreso real sin ruido en modo auto:** La actualización deja de parecer congelada. Se muestra una única línea viva con la fase, la última actividad del gestor y el tiempo transcurrido (`(37/212) upgrading firefox`, `descargando …`, `aplicando cambios`). Los errores y avisos reales se imprimen de forma permanente; el resto de la salida sigue yendo al log de detalle y a la bitácora.
+* **Vigilancia por inactividad:** Cada fase del gestor se cancela solo si deja de emitir salida durante `AUTO_TIMEOUT_SINACTIVIDAD` (600 s) o supera `AUTO_TIMEOUT_MAXIMO` (7200 s). Se elimina el timeout fijo de 900 s que mataba actualizaciones largas pero activas.
+* **Fin de los bloqueos de pacman:** El preflight distingue gestor libre, ocupado y bloqueado por un `db.lck` huérfano. Si una fase se cancela, STK retira únicamente el lock que creó esa misma ejecución (sin proceso de pacman vivo y con fecha posterior al inicio); nunca toca locks ajenos ni mata procesos de terceros. Los bloqueos se derivan a UNLOCK4ME (`sudo stk.sh -U`).
+* **Ctrl+C controlado:** Cancelar el modo auto detiene el gestor y su árbol de procesos, evita dejar el lock cogido y presenta el resumen como «cancelado por el usuario».
+* **Pruebas de la librería:** Nuevo `tests/stk_auto_lib.sh` con invariantes del resumen de progreso, la clasificación del estado del gestor y la limpieza segura del lock propio.
+
+### 📝 v7.1.25
 * **Un solo ejecutable:** `stk.sh` es ahora el punto de entrada oficial del proyecto. Se retira `stk2.sh` del repositorio (se mantiene solo como copia local, ignorada por Git) y se actualizan todas las referencias del README a `sudo ./stk.sh` y `./stk.sh --diagnostico`.
 * **Documentación y verificación:** `verificar_stk.sh` ya no exige el hash de `stk2.sh` y comprueba únicamente `stk.sh` y sus librerías. El inventario histórico de `stk2.sh` también se retira del repositorio.
 

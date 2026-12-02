@@ -1093,10 +1093,10 @@ modo_auto() {
         return 1
     fi
 
-    # Capturar Ctrl+C/SIGTERM: parar el latido, liberar el lock y volver al menú.
-    # No se mata SPINNER_PID (global y posiblemente ajeno); timeout ya aisla al
-    # hijo en su propio grupo de procesos y lo mata con SIGKILL de respaldo.
-    trap 'declare -F stk_latido_detener >/dev/null 2>&1 && stk_latido_detener; stk_lock_liberar; stk_limpiar; trap salir SIGINT SIGTERM; return 130' SIGINT SIGTERM
+    # Capturar Ctrl+C/SIGTERM: marcar la cancelación y parar el latido. El lock
+    # se libera al final, cuando el gestor ya ha terminado de cerrar.
+    STK_ABORTADO=false
+    trap 'STK_ABORTADO=true; declare -F stk_latido_detener >/dev/null 2>&1 && stk_latido_detener' SIGINT SIGTERM
 
     stk_limpiar
     mostrar_logo
@@ -1144,7 +1144,7 @@ modo_auto() {
     SVC_FAILED_ARR=()
     PRE_AVISOS=()
     local SCORE_SEGURIDAD=0
-    local PRE_RED="ok" PRE_ESPACIO_MB=0 PRE_ESPACIO_OK=true PRE_GESTOR_LIBRE=true PRE_BATERIA="N/D"
+    local PRE_RED="ok" PRE_ESPACIO_MB=0 PRE_ESPACIO_OK=true PRE_GESTOR_LIBRE=true PRE_GESTOR_ESTADO="libre" PRE_BATERIA="N/D"
     local SNAPSHOT_METODO="ninguno"
     local REBOOT_REQUIRED=false REBOOT_PKGS="" KERNEL_PENDIENTE=false NEEDRESTART=""
     local ETIQUETA_GESTOR="$Package"
@@ -1182,14 +1182,25 @@ modo_auto() {
         echo ""
 
         if [ "$PRE_RED" != "ok" ] || [ "$PRE_ESPACIO_OK" != true ] || [ "$PRE_GESTOR_LIBRE" != true ]; then
-            RES_ACTUALIZACION="⏭ Omitida por el preflight (red/espacio/gestor)."
+            if [ "$PRE_RED" != "ok" ]; then
+                RES_ACTUALIZACION="⏭ Omitida por el preflight: sin conexión a Internet."
+            elif [ "$PRE_ESPACIO_OK" != true ]; then
+                RES_ACTUALIZACION="⏭ Omitida por el preflight: espacio libre insuficiente (${PRE_ESPACIO_MB} MB)."
+            elif [ "$PRE_GESTOR_ESTADO" = "bloqueado" ]; then
+                RES_ACTUALIZACION="⏭ Omitida: pacman bloqueado por un lock huérfano. Usa UNLOCK4ME ('sudo stk.sh -U')."
+            else
+                RES_ACTUALIZACION="⏭ Omitida por el preflight: gestor de paquetes ocupado."
+            fi
             pintar "$AMARILLO" "   └─ $RES_ACTUALIZACION"
         else
-            STK_ACTUALIZAR_MOSTRAR_SALIDA=false stk_actualizar
+            local modo_act="false"
+            [ -t 1 ] && modo_act="resumen"
+            STK_ACTUALIZAR_MOSTRAR_SALIDA="$modo_act" stk_actualizar
             local ESTADO_ACT=$?
 
             case "$ESTADO_ACT" in
-                0)   pintar "$VERDE" "   └─ $RES_ACTUALIZACION" ;;
+                0)   [ "$STK_ABORTADO" != true ] && pintar "$VERDE" "   └─ $RES_ACTUALIZACION" ;;
+                130) pintar "$AMARILLO" "   └─ $RES_ACTUALIZACION" ;;
                 124) pintar "$ROJO" "   └─ $RES_ACTUALIZACION"; FALLO_CRITICO=true ;;
                 *)   pintar "$ROJO" "   └─ $RES_ACTUALIZACION"; FALLO_CRITICO=true ;;
             esac
@@ -1206,7 +1217,7 @@ modo_auto() {
         fi
         TIEMPOS+=("Actualización: $(( $(date +%s) - T_PASO ))s")
         echo ""
-        if printf '%s\n' "${PASOS_EJECUTADOS[@]}" | grep -qx "limpieza"; then
+        if [ "$STK_ABORTADO" != true ] && printf '%s\n' "${PASOS_EJECUTADOS[@]}" | grep -qx "limpieza"; then
             stk_volver_menu "Actualización terminada. Presione Enter para continuar con la limpieza..."
         fi
     fi
@@ -1214,7 +1225,7 @@ modo_auto() {
     # ======================================================================
     # PASO: LIMPIEZA (modo seguro: solo cachés y logs)
     # ======================================================================
-    if printf '%s\n' "${PASOS_EJECUTADOS[@]}" | grep -qx "limpieza"; then
+    if [ "$STK_ABORTADO" != true ] && printf '%s\n' "${PASOS_EJECUTADOS[@]}" | grep -qx "limpieza"; then
         ((PASO_IDX++))
         T_PASO=$(date +%s)
         pintar "$AZUL_BRILLANTE" "📌 [${PASO_IDX}/${N_PASOS}] Ejecutando Limpieza Segura del Sistema..."
@@ -1237,7 +1248,7 @@ modo_auto() {
     # ======================================================================
     # PASO: AUDITORÍA DE SEGURIDAD
     # ======================================================================
-    if printf '%s\n' "${PASOS_EJECUTADOS[@]}" | grep -qx "auditoria"; then
+    if [ "$STK_ABORTADO" != true ] && printf '%s\n' "${PASOS_EJECUTADOS[@]}" | grep -qx "auditoria"; then
         ((PASO_IDX++))
         T_PASO=$(date +%s)
         pintar "$AZUL_BRILLANTE" "📌 [${PASO_IDX}/${N_PASOS}] Auditando Parámetros Críticos de Seguridad..."
@@ -1255,7 +1266,7 @@ modo_auto() {
     # ======================================================================
     # PASO: SERVICIOS Y REINICIO
     # ======================================================================
-    if printf '%s\n' "${PASOS_EJECUTADOS[@]}" | grep -qx "servicios"; then
+    if [ "$STK_ABORTADO" != true ] && printf '%s\n' "${PASOS_EJECUTADOS[@]}" | grep -qx "servicios"; then
         ((PASO_IDX++))
         T_PASO=$(date +%s)
         pintar "$AZUL_BRILLANTE" "📌 [${PASO_IDX}/${N_PASOS}] Analizando Servicios y Estado de Reinicio..."
@@ -1288,7 +1299,9 @@ modo_auto() {
     # Resultado global y código de salida
     local resultado="ok" rc=0
     [[ "$SCORE_SEGURIDAD" =~ ^[0-9]+$ ]] || SCORE_SEGURIDAD=0
-    if [ "$FALLO_CRITICO" = true ]; then
+    if [ "$STK_ABORTADO" = true ]; then
+        resultado="cancelado por el usuario"; rc=130
+    elif [ "$FALLO_CRITICO" = true ]; then
         resultado="error"; rc=2
     elif [ ${#PRE_AVISOS[@]} -gt 0 ] || [ ${#SEC_ALERTAS[@]} -gt 0 ] \
          || [ ${#SVC_FAILED_ARR[@]} -gt 0 ] || [ "$REBOOT_REQUIRED" = true ] \
@@ -1389,7 +1402,6 @@ modo_auto() {
 
     stk_lock_liberar
     declare -F stk_latido_detener >/dev/null 2>&1 && stk_latido_detener
-    trap "stk_limpiar; trap salir SIGINT SIGTERM; return $rc" SIGINT
     stk_volver_menu "Presione Enter para volver al menú principal..."
     trap salir SIGINT SIGTERM
     return $rc
@@ -3382,7 +3394,9 @@ STK_ESTADO_DIR="/var/lib/stk"     # snapshots lógicos (sin informes JSON)
 # Perfil AUTO: una sola pasada, sin preguntas y sin full-upgrade por defecto.
 AUTO_APT_METODO=upgrade           # upgrade | full-upgrade (solo si se configura explícitamente)
 AUTO_TIMEOUT_UPDATE=300           # apt-get update
-AUTO_TIMEOUT_UPGRADE=900          # gestor de paquetes
+AUTO_TIMEOUT_UPGRADE=7200         # tope absoluto del gestor (2 h)
+AUTO_TIMEOUT_SINACTIVIDAD=600     # cancelar si el gestor no emite salida (10 min)
+AUTO_TIMEOUT_MAXIMO=7200          # red de seguridad absoluta (0 = sin tope)
 AUTO_TIMEOUT_DPKG=180             # comprobación de dpkg pendiente (solo avisa)
 AUTO_TIMEOUT_EXTRA=300            # flatpak / snap
 AUTO_MOSTRAR_LATIDO=true          # progreso en TTY; en cron solo se registra

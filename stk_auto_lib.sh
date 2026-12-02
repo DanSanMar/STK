@@ -31,7 +31,7 @@
 # AUTO: una sola pasada, sin preguntas y NUNCA full-upgrade por defecto.
 : "${AUTO_APT_METODO:=upgrade}"           # upgrade | full-upgrade (solo si se configura)
 : "${AUTO_TIMEOUT_UPDATE:=300}"           # apt-get update
-: "${AUTO_TIMEOUT_UPGRADE:=900}"          # apt-get upgrade
+: "${AUTO_TIMEOUT_UPGRADE:=7200}"         # tope absoluto del gestor (2 h)
 : "${AUTO_TIMEOUT_DPKG:=180}"             # comprobación/sugerencia de reparación
 : "${AUTO_TIMEOUT_EXTRA:=300}"            # flatpak / snap
 # MANUAL: mantiene full-upgrade, confirmaciones y reparación bajo pregunta.
@@ -46,10 +46,16 @@
 : "${AUTO_FLATPAK_UPDATE:=true}"
 : "${AUTO_SNAP_REFRESH:=true}"
 
+# Vigilancia de las fases del gestor: una actualización lenta pero activa no se
+# corta; solo se cancela si deja de emitir salida o supera el tope absoluto.
+: "${AUTO_TIMEOUT_SINACTIVIDAD:=600}"    # 10 min sin ninguna línea de salida
+: "${AUTO_TIMEOUT_MAXIMO:=7200}"         # 2 h como red de seguridad (0 = sin tope)
+
 STK_LATIDO_PID=""
 STK_LATIDO_INICIO=0
 STK_LATIDO_FASE=""
 ACT_FASES=()
+ACT_MOTIVO=""
 
 # --- registrar_log: se usa la del script padre si ya existe ---
 if ! declare -F registrar_log >/dev/null 2>&1; then
@@ -137,9 +143,341 @@ stk_timeout_fase() {
     fi
 }
 
+# --- PROGRESO EN PANTALLA ------------------------------------------------------
+# La salida completa del gestor va siempre al log. En el modo "resumen" se
+# extrae solo la actividad relevante y se dibuja una única línea viva; los
+# errores y avisos reales se imprimen de forma permanente (sin volcar el resto).
+STK_PROGRESO_ARCHIVO=""
+STK_PROGRESO_SELLO=""
+STK_ACT_LOG=""
+STK_ACT_MODO="true"
+STK_ACT_AVISOS_N=0
+STK_ACT_AVISOS_MAX=6
+declare -A STK_ACT_AVISOS_VISTOS=() 2>/dev/null || true
+STK_CMDL_MATADO=false
+STK_CMDL_MOTIVO=""
+
+# Limpia una línea (ANSI y CR) sin procesos externos: se llama por cada línea
+# de salida del gestor y un fork por línea haría que la actualización pareciera
+# colgada. Si se indica el nombre de una variable, guarda ahí el resultado.
+stk_limpiar_linea() {
+    local s="${1:-}" destino="${2:-}"
+    s="${s//$'\r'/}"
+    while [[ "$s" =~ $'\e'\[[0-9\;]*[mK] ]]; do
+        s="${s/"${BASH_REMATCH[0]}"/}"
+    done
+    if [ -n "$destino" ]; then
+        printf -v "$destino" '%s' "$s"
+    else
+        printf '%s' "$s"
+    fi
+}
+
+# Marca de actividad: el vigilante de inactividad consulta su mtime.
+stk_progreso_marcar() {
+    [ -n "${STK_PROGRESO_SELLO:-}" ] && : > "$STK_PROGRESO_SELLO" 2>/dev/null
+    return 0
+}
+
+# Traduce una línea del gestor a un resumen corto. No imprime: deja el texto en
+# STK_RESUMEN y devuelve 0 si hay algo que mostrar, 1 si solo va al log. Así se
+# evita un fork por línea (un `$(...)` por línea ralentizaba la actualización).
+STK_RESUMEN=""
+stk_progreso_resumen_linea() {
+    local gestor="${1:-}" linea
+    STK_RESUMEN=""
+    stk_limpiar_linea "${2:-}" linea
+    [ -n "$linea" ] || return 1
+    linea="${linea#"${linea%%[![:space:]]*}"}"
+    linea="${linea%"${linea##*[![:space:]]}"}"
+
+    case "$linea" in
+        ':: Synchronizing package databases...') STK_RESUMEN='sincronizando bases de datos'; return 0 ;;
+        ':: Starting full system upgrade...')    STK_RESUMEN='iniciando actualización completa'; return 0 ;;
+        ':: Retrieving packages...')             STK_RESUMEN='descargando paquetes'; return 0 ;;
+        ':: Processing package changes...')      STK_RESUMEN='aplicando cambios'; return 0 ;;
+        ':: Running post-transaction hooks...')  STK_RESUMEN='ejecutando hooks posteriores'; return 0 ;;
+        'resolving dependencies...')             STK_RESUMEN='resolviendo dependencias'; return 0 ;;
+        'looking for conflicting packages...')   STK_RESUMEN='comprobando conflictos'; return 0 ;;
+        'checking keyring...')                   STK_RESUMEN='comprobando llavero'; return 0 ;;
+        'checking package integrity...')         STK_RESUMEN='comprobando integridad'; return 0 ;;
+        'loading package files...')              STK_RESUMEN='cargando paquetes'; return 0 ;;
+        'checking for file conflicts...')        STK_RESUMEN='comprobando conflictos de archivos'; return 0 ;;
+        'Running transaction check'|'Running transaction test'|'Running transaction') \
+            STK_RESUMEN='ejecutando transacción'; return 0 ;;
+        'Transaction test succeeded.'|'Transaction test succeeded') \
+            STK_RESUMEN='transacción verificada'; return 0 ;;
+        'Waiting for process with pid '*|'Waiting for process with pid') \
+            STK_RESUMEN='esperando a otro proceso del gestor'; return 0 ;;
+    esac
+
+    # Contador genérico de pacman y hooks: "(37/212) upgrading firefox".
+    if [[ "$linea" =~ ^\(([0-9]+)/([0-9]+)\)[[:space:]]+(.+)$ ]]; then
+        STK_RESUMEN="(${BASH_REMATCH[1]}/${BASH_REMATCH[2]}) ${BASH_REMATCH[3]%...}"
+        return 0
+    fi
+    if [[ "$linea" =~ ^Packages\ \(([0-9]+)\) ]]; then
+        STK_RESUMEN="${BASH_REMATCH[1]} paquete(s) por cambiar"
+        return 0
+    fi
+
+    case "$gestor" in
+        pacman)
+            if [[ "$linea" =~ ^([^[:space:]]+)[[:space:]]+downloading ]]; then
+                STK_RESUMEN="descargando ${BASH_REMATCH[1]}"
+                return 0
+            fi
+            ;;
+        apt)
+            if [[ "$linea" =~ ^(Unpacking|Setting up|Removing|Purging|Preparing to unpack)[[:space:]]+([^[:space:]]+) ]]; then
+                STK_RESUMEN="${BASH_REMATCH[1]} ${BASH_REMATCH[2]}"
+                return 0
+            fi
+            if [[ "$linea" =~ ^Processing\ triggers\ for[[:space:]]+([^[:space:]]+) ]]; then
+                STK_RESUMEN="procesando desencadenantes de ${BASH_REMATCH[1]}"
+                return 0
+            fi
+            if [[ "$linea" =~ ^Get:([0-9]+)[[:space:]]+(.*)$ ]]; then
+                local resto="${BASH_REMATCH[2]}" paquete
+                local -a campos=()
+                read -r -a campos <<< "$resto"
+                paquete="${campos[3]:-}"
+                [ -n "$paquete" ] || paquete="${resto##*/}"
+                STK_RESUMEN="descargando $paquete"
+                return 0
+            fi
+            if [[ "$linea" =~ ^Fetched[[:space:]]+(.+) ]]; then
+                STK_RESUMEN="descarga completada: ${BASH_REMATCH[1]}"
+                return 0
+            fi
+            ;;
+        dnf)
+            if [[ "$linea" =~ ^[[:space:]]*(Upgrading|Installing|Removing|Reinstalling|Downgrading)[[:space:]]*:[[:space:]]*(.+)$ ]]; then
+                STK_RESUMEN="${BASH_REMATCH[1]} ${BASH_REMATCH[2]}"
+                return 0
+            fi
+            if [[ "$linea" =~ ^[[:space:]]*([0-9]+)[[:space:]]+packages?[[:space:]]+(.+) ]]; then
+                STK_RESUMEN="${BASH_REMATCH[1]} ${BASH_REMATCH[2]}"
+                return 0
+            fi
+            ;;
+        zypper|apk)
+            if [[ "$linea" =~ ^(Retrieving|Installing|Upgrading|Removing)[[:space:]]*:[[:space:]]*(.+)$ ]]; then
+                STK_RESUMEN="${BASH_REMATCH[1]} ${BASH_REMATCH[2]}"
+                return 0
+            fi
+            ;;
+    esac
+    return 1
+}
+
+# ¿Es una línea de error/aviso que merece quedar visible en pantalla?
+stk_progreso_es_aviso() {
+    local gestor="${1:-}" linea
+    stk_limpiar_linea "${2:-}" linea
+    case "$gestor" in
+        apt)        [[ "$linea" =~ ^(E:|W:|Err:|dpkg:[[:space:]]+(error|warning)|dpkg-deb:) ]] ;;
+        pacman)     [[ "$linea" =~ ^(error:|warning:|::[[:space:]]+.*(failed|falló)) ]] ;;
+        dnf)        [[ "$linea" =~ ^(Error:|Problem:|warning:) ]] ;;
+        zypper|apk) [[ "$linea" =~ ^(error|warning|Error|Warning) ]] ;;
+        *)          [[ "$linea" =~ ^(error|warning|Error|Warning) ]] ;;
+    esac
+}
+
+# Imprime un error/aviso real una sola vez, sin tapar la línea de progreso.
+stk_progreso_aviso() {
+    local limpia clave
+    [ -t 1 ] || return 0
+    [ "${STK_ACT_AVISOS_N:-0}" -lt "${STK_ACT_AVISOS_MAX:-6}" ] || return 0
+    stk_limpiar_linea "${1:-}" limpia
+    limpia="${limpia:0:200}"
+    [ -n "$limpia" ] || return 0
+    clave="${limpia,,}"
+    [ -n "${STK_ACT_AVISOS_VISTOS[$clave]:-}" ] && return 0
+    STK_ACT_AVISOS_VISTOS[$clave]=1
+    STK_ACT_AVISOS_N=$(( STK_ACT_AVISOS_N + 1 ))
+    printf '\r\e[K   ⚠ %s\n' "$limpia"
+}
+
+# Filtro de salida del gestor: siempre registra, y según el modo muestra.
+# El marcador opcional permite saber que el filtro terminó de volcar el log.
+stk_act_out() {
+    local senal="${1:-}" linea
+    while IFS= read -r linea || [ -n "$linea" ]; do
+        [ -n "${STK_ACT_LOG:-}" ] && printf '%s\n' "$linea" >> "$STK_ACT_LOG"
+        stk_progreso_marcar
+        case "${STK_ACT_MODO:-true}" in
+            true)
+                printf '%s\n' "$linea"
+                ;;
+            resumen)
+                if stk_progreso_es_aviso "${Package:-}" "$linea"; then
+                    stk_progreso_aviso "$linea"
+                elif stk_progreso_resumen_linea "${Package:-}" "$linea"; then
+                    printf '%s\n' "$STK_RESUMEN" > "${STK_PROGRESO_ARCHIVO:-/dev/null}"
+                fi
+                ;;
+        esac
+    done
+    [ -n "$senal" ] && : > "$senal" 2>/dev/null
+    return 0
+}
+
+# Muestra la descripción y el comando real de una fase (sin el envoltorio timeout).
+stk_act_cmd() {
+    local desc="$1" visible="" completa="" palabra en_timeout=false segundos=""
+    shift
+    for palabra in "$@"; do
+        completa="${completa:+$completa }$palabra"
+        if [ "$palabra" = timeout ] && [ -z "$visible" ]; then
+            en_timeout=true
+            continue
+        fi
+        if [ "$en_timeout" = true ]; then
+            case "$palabra" in
+                --kill-after=*|-k) continue ;;
+            esac
+            if [[ "$palabra" =~ ^[0-9]+s?$ ]]; then
+                segundos="${palabra%s}"
+                en_timeout=false
+                continue
+            fi
+            en_timeout=false
+        fi
+        # Las opciones -o son detalles de apt; se dejan en el log, no en pantalla.
+        case "$palabra" in -o) continue ;; esac
+        [[ "$palabra" == Acquire::* || "$palabra" == DPkg::* || "$palabra" == Dpkg::* ]] && continue
+        visible="${visible:+$visible }$palabra"
+    done
+    [ -z "$visible" ] && visible="$*"
+    pintar "${AZUL_BRILLANTE:-}" "   ➤ $desc"
+    printf '   %b$%b %s\n' "${VERDE_BRILLANTE:-}" "${RESET:-}" "$visible"
+    if [ -n "$segundos" ]; then
+        printf '   %b└ límite de tiempo: %ss (timeout; evita que se cuelgue)%b\n' \
+            "${GRIS_CLARO:-}" "$segundos" "${RESET:-}"
+    fi
+    printf '[STK] CMD: %s\n' "$completa" >> "${STK_ACT_LOG:-/dev/null}"
+    registrar_log "$LOG_INFO" "[AUTO] CMD: $completa"
+}
+
+# Envía una señal a un proceso y a todos sus descendientes (hooks de pacman,
+# subprocesos de apt, etc.) para que no queden huérfanos reteniendo el lock.
+stk_senal_arbol() {
+    local sig="$1" pid="$2" hijo
+    for hijo in $(pgrep -P "$pid" 2>/dev/null); do
+        stk_senal_arbol "$sig" "$hijo"
+    done
+    kill -"$sig" "$pid" 2>/dev/null
+    return 0
+}
+
+# Vigilante: cancela si el gestor deja de emitir salida o supera el tope.
+stk_vigilar_proceso() {
+    local pid="$1" sello="$2" marca="$3" inactividad="$4" maximo="$5"
+    local inicio ahora mtime silencio total i
+    inicio=$(date +%s)
+    while kill -0 "$pid" 2>/dev/null; do
+        sleep 5
+        kill -0 "$pid" 2>/dev/null || break
+        ahora=$(date +%s)
+        total=$(( ahora - inicio ))
+        silencio=$total
+        if [ -e "$sello" ]; then
+            mtime=$(stat -c %Y "$sello" 2>/dev/null)
+            [[ "$mtime" =~ ^[0-9]+$ ]] && silencio=$(( ahora - mtime ))
+        fi
+        if { [ -n "$inactividad" ] && [ "$inactividad" -gt 0 ] 2>/dev/null && [ "$silencio" -ge "$inactividad" ]; } \
+           || { [ -n "$maximo" ] && [ "$maximo" -gt 0 ] 2>/dev/null && [ "$total" -ge "$maximo" ]; }; then
+            if [ -n "$maximo" ] && [ "$maximo" -gt 0 ] 2>/dev/null && [ "$total" -ge "$maximo" ]; then
+                printf 'maximo\n' > "$marca"
+            else
+                printf 'inactividad\n' > "$marca"
+            fi
+            stk_senal_arbol TERM "$pid"
+            for i in 1 2 3 4 5 6 7 8; do
+                sleep 2
+                kill -0 "$pid" 2>/dev/null || break
+            done
+            stk_senal_arbol KILL "$pid"
+            break
+        fi
+    done
+}
+
+# Ejecuta un comando con la salida filtrada y devuelve 124 si se cancela.
+stk_cmd_vigilado() {
+    local inactividad="$1" maximo="$2"
+    shift 2
+    local sello marca vigia pid rc fin_marca intento
+
+    sello="${TMPDIR:-/tmp}/stk-sello.$$"
+    marca="${TMPDIR:-/tmp}/stk-marca.$$"
+    fin_marca="${TMPDIR:-/tmp}/stk-fin.$$"
+    : > "$sello" 2>/dev/null
+    rm -f "$marca" "$fin_marca" 2>/dev/null
+    STK_PROGRESO_SELLO="$sello"
+    STK_CMDL_MATADO=false
+    STK_CMDL_MOTIVO=""
+
+    "$@" </dev/null 9>&- > >(stk_act_out "$fin_marca") 2>&1 &
+    pid=$!
+
+    vigia=""
+    if { [ -n "$inactividad" ] && [ "$inactividad" -gt 0 ] 2>/dev/null; } \
+       || { [ -n "$maximo" ] && [ "$maximo" -gt 0 ] 2>/dev/null; }; then
+        stk_vigilar_proceso "$pid" "$sello" "$marca" "$inactividad" "$maximo" &
+        vigia=$!
+    fi
+
+    wait "$pid"
+    rc=$?
+
+    if [ -s "$marca" ] && [ "$rc" -ne 0 ]; then
+        STK_CMDL_MATADO=true
+        STK_CMDL_MOTIVO=$(head -n 1 "$marca" 2>/dev/null)
+        [ -z "$STK_CMDL_MOTIVO" ] && STK_CMDL_MOTIVO="inactividad"
+        rc=124
+    fi
+
+    # Ctrl+C/SIGTERM: la cancelación es nuestra; si el gestor sigue vivo, se
+    # detiene su árbol para que no retenga el lock.
+    if [ "${STK_ABORTADO:-false}" = true ]; then
+        STK_CMDL_MATADO=true
+        STK_CMDL_MOTIVO="usuario"
+        if kill -0 "$pid" 2>/dev/null; then
+            stk_senal_arbol TERM "$pid"
+            sleep 2
+            stk_senal_arbol KILL "$pid"
+            wait "$pid" 2>/dev/null
+        fi
+    fi
+
+    [ -n "$vigia" ] && { kill "$vigia" 2>/dev/null; wait "$vigia" 2>/dev/null; }
+    # Esperar a que el filtro termine de volcar las últimas líneas al log.
+    for (( intento=0; intento<30; intento++ )); do
+        [ -e "$fin_marca" ] && break
+        sleep 0.1 2>/dev/null || sleep 1
+    done
+    STK_PROGRESO_SELLO=""
+    rm -f "$sello" "$marca" "$fin_marca" 2>/dev/null
+    return "$rc"
+}
+
+# Formato compacto de duración para la línea viva.
+stk_formato_duracion() {
+    local total="${1:-0}"
+    if [ "$total" -ge 3600 ]; then
+        printf '%d:%02d:%02d' $(( total / 3600 )) $(( (total % 3600) / 60 )) $(( total % 60 ))
+    elif [ "$total" -ge 60 ]; then
+        printf '%02d:%02d' $(( total / 60 )) $(( total % 60 ))
+    else
+        printf '%ss' "$total"
+    fi
+}
+
 # --- LATIDO DE PROGRESO --------------------------------------------------------
-# En TTY muestra "fase · Ns" cada STK_LATIDO_INTERVALO por stderr (no mezcla
-# con el tee de la salida). Sin TTY no dibuja nada: las fases se registran igual.
+# En TTY muestra una única línea que se actualiza en el sitio: fase, última
+# actividad del gestor y tiempo transcurrido. Sin TTY no dibuja nada.
 stk_latido_detener() {
     if [ -n "$STK_LATIDO_PID" ]; then
         kill "$STK_LATIDO_PID" 2>/dev/null || true
@@ -157,11 +495,19 @@ stk_latido_iniciar() {
     [ "${AUTO_MOSTRAR_LATIDO:-true}" = true ] || return 0
     [ -t 1 ] || return 0
     (
-        local ahora
+        local ahora detalle frame i=0 total
+        local -a frames=('⠋' '⠙' '⠹' '⠸' '⠼' '⠴' '⠦' '⠧' '⠇' '⠏')
         while :; do
             sleep "${STK_LATIDO_INTERVALO:-5}" 2>/dev/null || break
             ahora=$(date +%s 2>/dev/null || echo 0)
-            printf '\r\e[K  ⏱  %s · %ss' "$fase" "$(( ahora - STK_LATIDO_INICIO ))"
+            detalle=""
+            [ -n "${STK_PROGRESO_ARCHIVO:-}" ] && detalle=$(tail -n 1 "$STK_PROGRESO_ARCHIVO" 2>/dev/null)
+            [ -z "$detalle" ] && detalle="$fase"
+            detalle=$(printf '%s' "$detalle" | cut -c1-70)
+            total=$(( ahora - STK_LATIDO_INICIO ))
+            frame="${frames[$(( i % 10 ))]}"
+            i=$(( i + 1 ))
+            printf '\r\e[K  %s %s · %s' "$frame" "$detalle" "$(stk_formato_duracion "$total")"
         done
     ) &
     STK_LATIDO_PID=$!
@@ -173,6 +519,35 @@ stk_fase_log() {
     [ "$rc" -ne 0 ] && nivel="$LOG_ERR"
     ACT_FASES+=("$fase:$(( fin - inicio ))s")
     registrar_log "$nivel" "[$perfil] FASE: $fase | duración $(( fin - inicio ))s | código $rc"
+}
+
+# Ejecuta una fase del gestor: comando visible, progreso filtrado, vigilancia
+# por inactividad y registro uniforme. Devuelve el código del gestor o 124.
+# Uso: stk_fase_ejecutar <perfil> <fase> <descripción> <inactividad> <cmd...>
+stk_fase_ejecutar() {
+    local perfil="$1" fase="$2" desc="$3" inactividad="$4"
+    shift 4
+
+    stk_act_cmd "$desc" "$@"
+    if [ -n "$inactividad" ] && [ "$inactividad" -gt 0 ] 2>/dev/null; then
+        printf '   %b└ se cancela tras %ss sin actividad o %ss en total (evita bloqueos)%b\n' \
+            "${GRIS_CLARO:-}" "$inactividad" "${AUTO_TIMEOUT_MAXIMO:-0}" "${RESET:-}"
+    fi
+
+    local inicio fin rc
+    inicio=$(date +%s)
+    STK_PROGRESO_ARCHIVO="${TMPDIR:-/tmp}/stk-progreso.$$"
+    : > "$STK_PROGRESO_ARCHIVO" 2>/dev/null
+    stk_latido_iniciar "$fase"
+    stk_cmd_vigilado "$inactividad" "${AUTO_TIMEOUT_MAXIMO:-0}" "$@"
+    rc=$?
+    stk_latido_detener
+    rm -f "$STK_PROGRESO_ARCHIVO" 2>/dev/null
+    STK_PROGRESO_ARCHIVO=""
+    fin=$(date +%s)
+    [ "$rc" -eq 124 ] && ACT_MOTIVO="${STK_CMDL_MOTIVO:-inactividad}"
+    stk_fase_log "$perfil" "$fase" "$inicio" "$fin" "$rc"
+    return "$rc"
 }
 
 # Entorno no interactivo para gestores de paquetes.
@@ -196,15 +571,79 @@ stk_dpkg_roto() {
     return 1
 }
 
-# Espera acotada a que el gestor quede libre; si no, la fase se omite.
-stk_gestor_esperar() {
-    local max="${1:-30}" i
-    stk_gestor_ocupado || return 0
-    for (( i=0; i<max; i+=5 )); do
-        sleep 5
-        stk_gestor_ocupado || return 0
+# --- ESTADO DEL GESTOR DE PAQUETES ---------------------------------------------
+# Un lock de pacman sin proceso vivo no se libera solo: si no se detecta, la
+# siguiente actualización falla al instante con "unable to lock database".
+STK_GESTOR_LOCK_PACMAN="${STK_GESTOR_LOCK_PACMAN:-/var/lib/pacman/db.lck}"
+
+stk_pacman_proceso() {
+    pgrep -x pacman >/dev/null 2>&1
+}
+
+stk_gestor_proceso() {
+    local p
+    for p in apt-get apt dpkg dnf dnf5 zypper pacman rpm-ostree apk paru yay pamac; do
+        pgrep -x "$p" >/dev/null 2>&1 && return 0
     done
     return 1
+}
+
+stk_pacman_lock_huerfano() {
+    [ "${Package:-}" = pacman ] || return 1
+    [ -e "${STK_GESTOR_LOCK_PACMAN:-/var/lib/pacman/db.lck}" ] || return 1
+    stk_pacman_proceso && return 1
+    return 0
+}
+
+# 0 libre | 1 ocupado (proceso vivo) | 2 bloqueado (lock huérfano)
+stk_gestor_estado() {
+    stk_gestor_proceso && return 1
+    stk_pacman_lock_huerfano && return 2
+    return 0
+}
+
+# Compatibilidad: "ocupado" incluye tanto proceso vivo como lock huérfano.
+stk_gestor_ocupado() {
+    stk_gestor_estado >/dev/null 2>&1 || return 0
+    return 1
+}
+
+# Espera acotada a que el gestor quede libre. Devuelve 2 si el lock es huérfano
+# (no tiene sentido esperar: ningún proceso lo va a liberar).
+stk_gestor_esperar() {
+    local max="${1:-30}" i estado
+    stk_gestor_estado; estado=$?
+    [ "$estado" -eq 0 ] && return 0
+    [ "$estado" -eq 2 ] && return 2
+    for (( i=0; i<max; i+=5 )); do
+        sleep 5
+        stk_gestor_estado; estado=$?
+        [ "$estado" -eq 0 ] && return 0
+        [ "$estado" -eq 2 ] && return 2
+    done
+    return 1
+}
+
+# Retira el lock de pacman SOLO si lo creó esta ejecución y ya no hay proceso.
+# Uso: stk_pacman_lock_limpiar_propio <existia_antes:true|false> <epoch_inicio>
+stk_pacman_lock_limpiar_propio() {
+    local existia="${1:-true}" desde="${2:-0}" ruta mtime i
+    [ "${Package:-}" = pacman ] || return 1
+    ruta="${STK_GESTOR_LOCK_PACMAN:-/var/lib/pacman/db.lck}"
+    [ -e "$ruta" ] || return 1
+    [ "$existia" = true ] && return 1
+    # Dar un margen a que un gestor recién cancelado termine de salir.
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+        stk_gestor_proceso || break
+        sleep 1
+    done
+    stk_gestor_proceso && return 1
+    mtime=$(stat -c %Y "$ruta" 2>/dev/null)
+    [[ "$mtime" =~ ^[0-9]+$ ]] || return 1
+    [ "$mtime" -ge $(( desde - 5 )) ] || return 1
+    rm -f -- "$ruta" 2>/dev/null || return 1
+    registrar_log "$LOG_WARN" "PACMAN: lock huérfano de esta ejecución retirado ($ruta)"
+    return 0
 }
 
 # ==============================================================================
@@ -239,24 +678,18 @@ stk_lock_liberar() {
     STK_LOCK_FD=""
 }
 
-stk_gestor_ocupado() {
-    local p
-    for p in apt-get apt dpkg dnf dnf5 zypper pacman rpm-ostree apk; do
-        pgrep -x "$p" >/dev/null 2>&1 && return 0
-    done
-    return 1
-}
-
 # ==============================================================================
 #  PREFLIGHT
 #  Rellena: PRE_RED, PRE_ESPACIO_MB, PRE_ESPACIO_OK, PRE_GESTOR_LIBRE,
-#           PRE_BATERIA, PRE_AVISOS
+#           PRE_GESTOR_ESTADO (libre|ocupado|bloqueado), PRE_BATERIA, PRE_AVISOS
 # ==============================================================================
 stk_preflight() {
+    stk_detectar_gestor
     PRE_RED="ok"
     PRE_ESPACIO_MB=0
     PRE_ESPACIO_OK=true
     PRE_GESTOR_LIBRE=true
+    PRE_GESTOR_ESTADO="libre"
     PRE_BATERIA="N/D"
     PRE_AVISOS=()
 
@@ -292,19 +725,35 @@ stk_preflight() {
         PRE_AVISOS+=("Espacio libre bajo (${PRE_ESPACIO_MB} MB < ${AUTO_MIN_ESPACIO_MB} MB): se omite la actualización")
     fi
 
-    if stk_gestor_ocupado; then
+    local estado_gestor
+    stk_gestor_estado; estado_gestor=$?
+    if [ "$estado_gestor" -eq 2 ]; then
         PRE_GESTOR_LIBRE=false
+        PRE_GESTOR_ESTADO="bloqueado"
+        PRE_AVISOS+=("pacman está bloqueado por un lock huérfano (${STK_GESTOR_LOCK_PACMAN:-/var/lib/pacman/db.lck}): se omite la actualización. Desbloquéalo de forma guiada con STK → Mantenimiento → Desbloqueo guiado de gestores (UNLOCK4ME) o 'sudo stk.sh -U'.")
+    elif [ "$estado_gestor" -eq 1 ]; then
+        PRE_GESTOR_ESTADO="ocupado"
         echo "   ⏳ Gestor de paquetes ocupado; esperando hasta 60 s..."
         local i
         for i in $(seq 1 12); do
             sleep 5
-            if ! stk_gestor_ocupado; then
-                PRE_GESTOR_LIBRE=true
+            stk_gestor_estado; estado_gestor=$?
+            if [ "$estado_gestor" -eq 0 ]; then
+                PRE_GESTOR_ESTADO="libre"
+                break
+            fi
+            if [ "$estado_gestor" -eq 2 ]; then
+                PRE_GESTOR_ESTADO="bloqueado"
                 break
             fi
         done
-        [ "$PRE_GESTOR_LIBRE" = false ] && \
-            PRE_AVISOS+=("Gestor de paquetes bloqueado: se omite la actualización. Desbloquea de forma guiada con STK → MANTENIMIENTO → Desbloqueo guiado de gestores (UNLOCK4ME) o 'sudo stk.sh -U'. El modo auto nunca mata procesos por su cuenta.")
+        if [ "$PRE_GESTOR_ESTADO" = "bloqueado" ]; then
+            PRE_GESTOR_LIBRE=false
+            PRE_AVISOS+=("pacman quedó bloqueado por un lock huérfano durante la espera (${STK_GESTOR_LOCK_PACMAN:-/var/lib/pacman/db.lck}): se omite la actualización. Usa STK → Mantenimiento → Desbloqueo guiado de gestores (UNLOCK4ME) o 'sudo stk.sh -U'.")
+        elif [ "$PRE_GESTOR_ESTADO" != "libre" ]; then
+            PRE_GESTOR_LIBRE=false
+            PRE_AVISOS+=("Gestor de paquetes ocupado tras 60 s: se omite la actualización. Espera a que termine el proceso en curso. El modo auto nunca mata procesos por su cuenta.")
+        fi
     fi
 
     local bat cap estado
@@ -437,53 +886,17 @@ stk_actualizar() {
     local LOG_TEMP_ACT
     LOG_TEMP_ACT=$(mktemp "${TMPDIR:-/tmp}/stk-act.XXXXXX" 2>/dev/null) || LOG_TEMP_ACT="${TMPDIR:-/tmp}/stk-act.$$"
     local mostrar_salida="${STK_ACTUALIZAR_MOSTRAR_SALIDA:-true}"
-    act_log_reset() { : > "$LOG_TEMP_ACT"; }
-    act_out() {
-        if [ "$mostrar_salida" = true ]; then tee -a "$LOG_TEMP_ACT"
-        else cat >> "$LOG_TEMP_ACT"
-        fi
-    }
-    # Muestra un comando por fase. Quita el envoltorio "timeout ..." y deja
-    # el comando real; el timeout se explica aparte como tiempo límite.
-    act_cmd() {
-        local desc="$1" visible="" completa="" palabra en_timeout=false segundos=""
-        shift
-        for palabra in "$@"; do
-            completa="${completa:+$completa }$palabra"
-            if [ "$palabra" = timeout ] && [ -z "$visible" ]; then
-                en_timeout=true
-                continue
-            fi
-            if [ "$en_timeout" = true ]; then
-                case "$palabra" in
-                    --kill-after=*|-k) continue ;;
-                esac
-                if [[ "$palabra" =~ ^[0-9]+s?$ ]]; then
-                    segundos="${palabra%s}"
-                    en_timeout=false
-                    continue
-                fi
-                en_timeout=false
-            fi
-            # Las opciones -o son detalles de apt; se dejan en el log, no en pantalla.
-            case "$palabra" in -o) continue ;; esac
-            [[ "$palabra" == Acquire::* || "$palabra" == DPkg::* || "$palabra" == Dpkg::* ]] && continue
-            visible="${visible:+$visible }$palabra"
-        done
-        [ -z "$visible" ] && visible="$*"
-        pintar "$AZUL_BRILLANTE" "   ➤ $desc"
-        printf '   %b$%b %s\n' "${VERDE_BRILLANTE:-}" "${RESET:-}" "$visible"
-        if [ -n "$segundos" ]; then
-            printf '   %b└ límite de tiempo: %ss (timeout; evita que se cuelgue)%b\n' \
-                "${GRIS_CLARO:-}" "$segundos" "${RESET:-}"
-        fi
-        printf '[STK] CMD: %s\n' "$completa" >> "$LOG_TEMP_ACT"
-        registrar_log "$LOG_INFO" "[AUTO] CMD: $completa"
-    }
-    local -a TMO_UP=() TMO_UPG=() TMO_DPKG=() TMO_EXTRA=()
-    stk_timeout_fase TMO_UP "$AUTO_TIMEOUT_UPDATE"
-    stk_timeout_fase TMO_UPG "$AUTO_TIMEOUT_UPGRADE"
-    stk_timeout_fase TMO_DPKG "$AUTO_TIMEOUT_DPKG"
+    case "$mostrar_salida" in
+        true|false|resumen) ;;
+        *) mostrar_salida="true" ;;
+    esac
+    STK_ACT_LOG="$LOG_TEMP_ACT"
+    STK_ACT_MODO="$mostrar_salida"
+    STK_ACT_AVISOS_N=0
+    STK_ACT_AVISOS_VISTOS=()
+    ACT_MOTIVO=""
+
+    local -a TMO_EXTRA=()
     stk_timeout_fase TMO_EXTRA "$AUTO_TIMEOUT_EXTRA"
 
     local metodo="${AUTO_APT_METODO:-upgrade}"
@@ -495,18 +908,17 @@ stk_actualizar() {
     local NEEDRESTART_SAVE="${NEEDRESTART_MODE:-}"
     stk_entorno_sin_prompts
 
-    local inicio fin rc=0
+    local rc=0 espera=0 inicio fin
+    local PACMAN_LOCK_PREVIO=false
+    if [ "${Package:-}" = pacman ] && [ -e "${STK_GESTOR_LOCK_PACMAN:-/var/lib/pacman/db.lck}" ]; then
+        PACMAN_LOCK_PREVIO=true
+    fi
 
     if [ "${IMMUTABLE:-false}" = true ]; then
-        act_log_reset
-        inicio=$(date +%s)
-        act_cmd "rpm-ostree upgrade" "${TMO_UPG[@]}" rpm-ostree upgrade
-        stk_latido_iniciar "rpm-ostree upgrade"
-        "${TMO_UPG[@]}" rpm-ostree upgrade </dev/null 9>&- 2>&1 | act_out
-        rc=${PIPESTATUS[0]}
-        stk_latido_detener
-        fin=$(date +%s)
-        stk_fase_log "$PERFIL" "rpm-ostree-upgrade" "$inicio" "$fin" "$rc"
+        : > "$LOG_TEMP_ACT"
+        stk_fase_ejecutar "$PERFIL" "rpm-ostree-upgrade" "rpm-ostree upgrade" \
+            "$AUTO_TIMEOUT_SINACTIVIDAD" rpm-ostree upgrade
+        rc=$?
     else
         case "${Package:-unknown}" in
             apt)
@@ -519,28 +931,26 @@ stk_actualizar() {
                     -o 'Dpkg::Options::=--force-confdef'
                     -o 'Dpkg::Options::=--force-confold'
                 )
-                act_log_reset
-                if ! stk_gestor_esperar 30; then
-                    echo "WARNING: gestor de paquetes ocupado; se omite la actualización." >> "$LOG_TEMP_ACT"
+                : > "$LOG_TEMP_ACT"
+                stk_gestor_esperar 30
+                espera=$?
+                if [ "$espera" -ne 0 ]; then
+                    if [ "$espera" -eq 2 ]; then
+                        printf 'ERROR: gestor bloqueado por un lock huérfano; se omite la actualización.\n' >> "$LOG_TEMP_ACT"
+                        ACT_MOTIVO="lock"
+                    else
+                        printf 'WARNING: gestor de paquetes ocupado; se omite la actualización.\n' >> "$LOG_TEMP_ACT"
+                        ACT_MOTIVO="ocupado"
+                    fi
                     rc=1
                 else
-                    inicio=$(date +%s)
-                    act_cmd "apt update" "${TMO_UP[@]}" apt-get update -y "${APT_OPTS[@]}"
-                    stk_latido_iniciar "apt update"
-                    "${TMO_UP[@]}" apt-get update -y "${APT_OPTS[@]}" </dev/null 9>&- 2>&1 | act_out
-                    rc=${PIPESTATUS[0]}
-                    stk_latido_detener
-                    fin=$(date +%s)
-                    stk_fase_log "$PERFIL" "apt-update" "$inicio" "$fin" "$rc"
-                    if [ "$rc" -eq 0 ]; then
-                        inicio=$(date +%s)
-                        act_cmd "apt $metodo" "${TMO_UPG[@]}" apt-get "$metodo" -y "${APT_OPTS[@]}"
-                        stk_latido_iniciar "apt $metodo"
-                        "${TMO_UPG[@]}" apt-get "$metodo" -y "${APT_OPTS[@]}" </dev/null 9>&- 2>&1 | act_out
-                        rc=${PIPESTATUS[0]}
-                        stk_latido_detener
-                        fin=$(date +%s)
-                        stk_fase_log "$PERFIL" "apt-$metodo" "$inicio" "$fin" "$rc"
+                    stk_fase_ejecutar "$PERFIL" "apt-update" "apt update" \
+                        "$AUTO_TIMEOUT_SINACTIVIDAD" apt-get update -y "${APT_OPTS[@]}"
+                    rc=$?
+                    if [ "$rc" -eq 0 ] && [ "${STK_ABORTADO:-false}" != true ]; then
+                        stk_fase_ejecutar "$PERFIL" "apt-$metodo" "apt $metodo" \
+                            "$AUTO_TIMEOUT_SINACTIVIDAD" apt-get "$metodo" -y "${APT_OPTS[@]}"
+                        rc=$?
                     fi
                 fi
                 # El perfil auto NUNCA repara automáticamente: solo avisa.
@@ -550,81 +960,73 @@ stk_actualizar() {
                 ESTADO_ACT=$rc
                 ;;
             pacman)
-                act_log_reset
-                inicio=$(date +%s)
-                act_cmd "pacman -Syu" "${TMO_UPG[@]}" pacman -Syu --noconfirm --color never --noprogressbar
-                stk_latido_iniciar "pacman -Syu"
-                "${TMO_UPG[@]}" pacman -Syu --noconfirm --color never --noprogressbar </dev/null 9>&- 2>&1 | act_out
-                rc=${PIPESTATUS[0]}
-                stk_latido_detener
-                fin=$(date +%s)
-                stk_fase_log "$PERFIL" "pacman-syu" "$inicio" "$fin" "$rc"
-                ESTADO_ACT=$rc
-                if [ "$rc" -eq 0 ]; then
-                    if grep -qiE "there is nothing to do|ya está actualizado|nada que hacer" "$LOG_TEMP_ACT"; then
-                        PKGS_ACTUALIZADOS=()
-                    else
-                        mapfile -t PKGS_ACTUALIZADOS < <(grep -E ' -> ' "$LOG_TEMP_ACT" | awk '{print $1}')
+                : > "$LOG_TEMP_ACT"
+                stk_gestor_esperar 30
+                espera=$?
+                if [ "$espera" -eq 2 ]; then
+                    printf 'ERROR: pacman bloqueado por un lock huérfano (%s). Usa UNLOCK4ME o "sudo stk.sh -U".\n' \
+                        "${STK_GESTOR_LOCK_PACMAN:-/var/lib/pacman/db.lck}" >> "$LOG_TEMP_ACT"
+                    registrar_log "$LOG_ERR" "[AUTO] pacman bloqueado por lock huérfano: ${STK_GESTOR_LOCK_PACMAN:-/var/lib/pacman/db.lck}"
+                    ACT_MOTIVO="lock"
+                    rc=1
+                elif [ "$espera" -ne 0 ]; then
+                    printf 'WARNING: gestor de paquetes ocupado; se omite la actualización.\n' >> "$LOG_TEMP_ACT"
+                    ACT_MOTIVO="ocupado"
+                    rc=1
+                else
+                    local t_pacman
+                    t_pacman=$(date +%s)
+                    stk_fase_ejecutar "$PERFIL" "pacman-syu" "pacman -Syu" \
+                        "$AUTO_TIMEOUT_SINACTIVIDAD" pacman -Syu --noconfirm --color never --noprogressbar
+                    rc=$?
+                    # Si lo cancelamos nosotros, el lock pudo quedar huérfano.
+                    if [ "$rc" -ne 0 ] && [ "${STK_CMDL_MATADO:-false}" = true ]; then
+                        if stk_pacman_lock_limpiar_propio "$PACMAN_LOCK_PREVIO" "$t_pacman"; then
+                            printf 'WARNING: lock de pacman de esta ejecución retirado tras la cancelación.\n' >> "$LOG_TEMP_ACT"
+                        fi
+                    fi
+                    if [ "$rc" -eq 0 ]; then
+                        if grep -qiE "there is nothing to do|ya está actualizado|nada que hacer" "$LOG_TEMP_ACT"; then
+                            PKGS_ACTUALIZADOS=()
+                        else
+                            mapfile -t PKGS_ACTUALIZADOS < <(grep -E ' -> ' "$LOG_TEMP_ACT" | awk '{print $1}')
+                        fi
                     fi
                 fi
+                ESTADO_ACT=$rc
                 ;;
             dnf)
-                act_log_reset
-                inicio=$(date +%s)
-                act_cmd "dnf upgrade" "${TMO_UPG[@]}" dnf upgrade --refresh -y --color=never
-                stk_latido_iniciar "dnf upgrade"
-                "${TMO_UPG[@]}" dnf upgrade --refresh -y --color=never </dev/null 9>&- 2>&1 | act_out
-                rc=${PIPESTATUS[0]}
-                stk_latido_detener
-                fin=$(date +%s)
-                stk_fase_log "$PERFIL" "dnf-upgrade" "$inicio" "$fin" "$rc"
+                : > "$LOG_TEMP_ACT"
+                stk_fase_ejecutar "$PERFIL" "dnf-upgrade" "dnf upgrade" \
+                    "$AUTO_TIMEOUT_SINACTIVIDAD" dnf upgrade --refresh -y --color=never
+                rc=$?
                 ESTADO_ACT=$rc
                 [ "$rc" -eq 0 ] && \
                     mapfile -t PKGS_ACTUALIZADOS < <(awk '/^Upgraded:/{f=1; next} /^$/{f=0} f{print $1}' "$LOG_TEMP_ACT")
                 ;;
             zypper)
-                act_log_reset
-                inicio=$(date +%s)
-                act_cmd "zypper refresh" "${TMO_UP[@]}" zypper refresh
-                stk_latido_iniciar "zypper refresh"
-                "${TMO_UP[@]}" zypper refresh </dev/null 9>&- 2>&1 | act_out
-                rc=${PIPESTATUS[0]}
-                stk_latido_detener
-                fin=$(date +%s)
-                stk_fase_log "$PERFIL" "zypper-refresh" "$inicio" "$fin" "$rc"
+                : > "$LOG_TEMP_ACT"
+                stk_fase_ejecutar "$PERFIL" "zypper-refresh" "zypper refresh" \
+                    "$AUTO_TIMEOUT_SINACTIVIDAD" zypper refresh
+                rc=$?
                 ESTADO_ACT=$rc
-                if [ "$rc" -eq 0 ]; then
-                    inicio=$(date +%s)
-                    act_cmd "zypper update" "${TMO_UPG[@]}" zypper --non-interactive update
-                    stk_latido_iniciar "zypper update"
-                    "${TMO_UPG[@]}" zypper --non-interactive update </dev/null 9>&- 2>&1 | act_out
-                    rc=${PIPESTATUS[0]}
-                    stk_latido_detener
-                    fin=$(date +%s)
-                    stk_fase_log "$PERFIL" "zypper-update" "$inicio" "$fin" "$rc"
+                if [ "$rc" -eq 0 ] && [ "${STK_ABORTADO:-false}" != true ]; then
+                    stk_fase_ejecutar "$PERFIL" "zypper-update" "zypper update" \
+                        "$AUTO_TIMEOUT_SINACTIVIDAD" zypper --non-interactive update
+                    rc=$?
                     ESTADO_ACT=$rc
                 fi
                 ;;
             apk)
-                act_log_reset
-                inicio=$(date +%s)
-                act_cmd "apk update" "${TMO_UP[@]}" apk update
-                stk_latido_iniciar "apk update"
-                "${TMO_UP[@]}" apk update </dev/null 9>&- 2>&1 | act_out
-                rc=${PIPESTATUS[0]}
-                stk_latido_detener
-                fin=$(date +%s)
-                stk_fase_log "$PERFIL" "apk-update" "$inicio" "$fin" "$rc"
+                : > "$LOG_TEMP_ACT"
+                stk_fase_ejecutar "$PERFIL" "apk-update" "apk update" \
+                    "$AUTO_TIMEOUT_SINACTIVIDAD" apk update
+                rc=$?
                 ESTADO_ACT=$rc
-                if [ "$rc" -eq 0 ]; then
-                    inicio=$(date +%s)
-                    act_cmd "apk upgrade" "${TMO_UPG[@]}" apk upgrade
-                    stk_latido_iniciar "apk upgrade"
-                    "${TMO_UPG[@]}" apk upgrade </dev/null 9>&- 2>&1 | act_out
-                    rc=${PIPESTATUS[0]}
-                    stk_latido_detener
-                    fin=$(date +%s)
-                    stk_fase_log "$PERFIL" "apk-upgrade" "$inicio" "$fin" "$rc"
+                if [ "$rc" -eq 0 ] && [ "${STK_ABORTADO:-false}" != true ]; then
+                    stk_fase_ejecutar "$PERFIL" "apk-upgrade" "apk upgrade" \
+                        "$AUTO_TIMEOUT_SINACTIVIDAD" apk upgrade
+                    rc=$?
                     ESTADO_ACT=$rc
                 fi
                 ;;
@@ -637,14 +1039,22 @@ stk_actualizar() {
     fi
     ESTADO_ACT=$rc   # también cubre la rama inmutable (rpm-ostree)
 
+    # Ctrl+C/SIGTERM: no seguir con complementos tras una cancelación.
+    if [ "${STK_ABORTADO:-false}" = true ]; then
+        ESTADO_ACT=130
+        ACT_MOTIVO="usuario"
+        rc=130
+    fi
+
     # Flatpak y Snap: opcionales, timeout propio y corto; nunca bloquean al gestor.
-    if [ "${AUTO_FLATPAK_UPDATE:-true}" = true ] && command -v flatpak >/dev/null 2>&1; then
+    if [ "${STK_ABORTADO:-false}" != true ] \
+       && [ "${AUTO_FLATPAK_UPDATE:-true}" = true ] && command -v flatpak >/dev/null 2>&1; then
         echo ""
         echo "📦 Comprobando y actualizando Flatpak..."
         local LOG_FLATPAK
         LOG_FLATPAK=$(mktemp "${TMPDIR:-/tmp}/stk-flatpak.XXXXXX" 2>/dev/null) || LOG_FLATPAK="${TMPDIR:-/tmp}/stk-flatpak.$$"
         inicio=$(date +%s)
-        act_cmd "flatpak update" "${TMO_EXTRA[@]}" flatpak update -y
+        stk_act_cmd "flatpak update" "${TMO_EXTRA[@]}" flatpak update -y
         stk_latido_iniciar "flatpak update"
         if [ "$mostrar_salida" = true ]; then
             "${TMO_EXTRA[@]}" flatpak update -y </dev/null 9>&- 2>&1 | tee "$LOG_FLATPAK"
@@ -665,7 +1075,8 @@ stk_actualizar() {
         rm -f "$LOG_FLATPAK"
     fi
 
-    if [ "${AUTO_SNAP_REFRESH:-true}" = true ] && command -v snap >/dev/null 2>&1; then
+    if [ "${STK_ABORTADO:-false}" != true ] \
+       && [ "${AUTO_SNAP_REFRESH:-true}" = true ] && command -v snap >/dev/null 2>&1; then
         echo ""
         echo "📦 Comprobando Snap..."
         local -a SNAPS_INSTALADOS=()
@@ -678,7 +1089,7 @@ stk_actualizar() {
             local LOG_SNAP_LIST LOG_SNAP pendiente=false
             LOG_SNAP_LIST=$(mktemp "${TMPDIR:-/tmp}/stk-snap-list.XXXXXX" 2>/dev/null) || LOG_SNAP_LIST="${TMPDIR:-/tmp}/stk-snap-list.$$"
             inicio=$(date +%s)
-            act_cmd "snap refresh --list" "${TMO_EXTRA[@]}" snap refresh --list
+            stk_act_cmd "snap refresh --list" "${TMO_EXTRA[@]}" snap refresh --list
             stk_latido_iniciar "snap refresh --list"
             if [ "$mostrar_salida" = true ]; then
                 "${TMO_EXTRA[@]}" snap refresh --list </dev/null 9>&- 2>&1 | tee "$LOG_SNAP_LIST"
@@ -700,7 +1111,7 @@ stk_actualizar() {
             else
                 LOG_SNAP=$(mktemp "${TMPDIR:-/tmp}/stk-snap.XXXXXX" 2>/dev/null) || LOG_SNAP="${TMPDIR:-/tmp}/stk-snap.$$"
                 inicio=$(date +%s)
-                act_cmd "snap refresh" "${TMO_EXTRA[@]}" snap refresh
+                stk_act_cmd "snap refresh" "${TMO_EXTRA[@]}" snap refresh
                 stk_latido_iniciar "snap refresh"
                 if [ "$mostrar_salida" = true ]; then
                     "${TMO_EXTRA[@]}" snap refresh </dev/null 9>&- 2>&1 | tee "$LOG_SNAP"
@@ -749,9 +1160,22 @@ stk_actualizar() {
             RES_ACTUALIZACION="$RES_ACTUALIZACION)"
         fi
         registrar_log "$LOG_INFO" "[AUTO] ACTUALIZACIÓN: $RES_ACTUALIZACION"
+    elif [ "$ESTADO_ACT" -eq 130 ] || [ "${ACT_MOTIVO:-}" = "usuario" ]; then
+        RES_ACTUALIZACION="⏹ Actualización cancelada por el usuario."
+        registrar_log "$LOG_WARN" "[AUTO] ACTUALIZACIÓN: $RES_ACTUALIZACION"
     elif [ "$ESTADO_ACT" -eq 124 ]; then
-        RES_ACTUALIZACION="⏱ Tiempo agotado en una fase de la actualización (ver fases en bitácora)."
+        if [ "${ACT_MOTIVO:-}" = "maximo" ]; then
+            RES_ACTUALIZACION="⏱ Cancelada: se superó el tiempo máximo de la fase (${AUTO_TIMEOUT_MAXIMO:-0}s)."
+        else
+            RES_ACTUALIZACION="⏱ Cancelada por inactividad del gestor (${AUTO_TIMEOUT_SINACTIVIDAD:-600}s sin actividad)."
+        fi
+        registrar_log "$LOG_ERR" "[AUTO] ACTUALIZACIÓN: $RES_ACTUALIZACION (motivo: ${ACT_MOTIVO:-inactividad})"
+    elif [ "${ACT_MOTIVO:-}" = "lock" ]; then
+        RES_ACTUALIZACION="🔒 Gestor bloqueado por un lock huérfano. Usa UNLOCK4ME ('sudo stk.sh -U')."
         registrar_log "$LOG_ERR" "[AUTO] ACTUALIZACIÓN: $RES_ACTUALIZACION"
+    elif [ "${ACT_MOTIVO:-}" = "ocupado" ]; then
+        RES_ACTUALIZACION="⏳ Gestor de paquetes ocupado: actualización omitida."
+        registrar_log "$LOG_WARN" "[AUTO] ACTUALIZACIÓN: $RES_ACTUALIZACION"
     else
         RES_ACTUALIZACION="❌ Error en la actualización del gestor principal ($ETIQUETA_GESTOR)."
         registrar_log "$LOG_ERR" "[AUTO] ACTUALIZACIÓN: $RES_ACTUALIZACION (código $ESTADO_ACT)"
@@ -760,6 +1184,8 @@ stk_actualizar() {
     ACT_LOG_DETALLE="${TMPDIR:-/tmp}/stk-actualizacion-detalle.log"
     cp -f "$LOG_TEMP_ACT" "$ACT_LOG_DETALLE" 2>/dev/null || ACT_LOG_DETALLE=""
     rm -f "$LOG_TEMP_ACT"
+    STK_ACT_LOG=""
+    STK_ACT_MODO="true"
     return "$ESTADO_ACT"
 }
 
