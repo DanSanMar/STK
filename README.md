@@ -4,7 +4,7 @@
 <img width="500" height="300" alt="STK Banner" src="https://github.com/DanSanMar/STK/blob/main/img/1.png" />
 
 <!-- ETIQUETAS ESENCIALES -->
-![Version](https://img.shields.io/badge/versión-7.1.26-blue?style=flat-square&logo=github)
+![Version](https://img.shields.io/badge/versión-7.1.27-blue?style=flat-square&logo=github)
 ![Estado](https://img.shields.io/badge/estado-En%20Desarrollo-yellow?style=flat-square&logo=github)
 ![Linux](https://img.shields.io/badge/plataforma-Linux-success?style=flat-square&logo=linux)
 ![Bash](https://img.shields.io/badge/bash-4.0+-brightgreen?style=flat-square&logo=gnu-bash)
@@ -13,7 +13,7 @@
 ![GitHub stars](https://img.shields.io/github/stars/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 ![GitHub last commit](https://img.shields.io/github/last-commit/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 
-# 🛠️ STK - System Tool Kit (v7.1.26)
+# 🛠️ STK - System Tool Kit (v7.1.27)
 
 </div>
 
@@ -202,7 +202,12 @@ Si ya has clonado STK, ejecuta `sudo ./stk.sh` y elige `s` cuando falten herrami
 
 ## 📝 Registro de Cambios
 
-### 📝 v7.1.26 (Actual)
+### 📝 v7.1.27 (Actual)
+* **Barra de descarga en vivo:** En modo auto, pacman ya no oculta la barra (`--noprogressbar`) y STK le da un pseudo-terminal (`script`) para que muestre el porcentaje y la velocidad reales aunque su salida se filtre. Sus actualizaciones (separadas por retorno de carro) se reducen a una única línea que se sobrescribe en el sitio: paquete, porcentaje, velocidad, fase y tiempo transcurrido. Los errores y avisos reales siguen imprimiéndose de forma permanente.
+* **Bitácora sin ruido:** Los repintados intermedios de la barra no se guardan; solo la línea final al 100 % de cada paquete, ya sin códigos ANSI. Así se ve el progreso real sin que el log de detalle crezca sin control.
+* **Con red de seguridad:** Si `script` no está disponible (o no soporta `-e`), pacman se ejecuta directamente y STK resume sus líneas de descarga. Sin terminal, el progreso se procesa igual y la actualización termina correctamente; simplemente se actualiza por bloques.
+
+### 📝 v7.1.26
 * **Progreso real sin ruido en modo auto:** La actualización deja de parecer congelada. Se muestra una única línea viva con la fase, la última actividad del gestor y el tiempo transcurrido (`(37/212) upgrading firefox`, `descargando …`, `aplicando cambios`). Los errores y avisos reales se imprimen de forma permanente; el resto de la salida sigue yendo al log de detalle y a la bitácora.
 * **Vigilancia por inactividad:** Cada fase del gestor se cancela solo si deja de emitir salida durante `AUTO_TIMEOUT_SINACTIVIDAD` (600 s) o supera `AUTO_TIMEOUT_MAXIMO` (7200 s). Se elimina el timeout fijo de 900 s que mataba actualizaciones largas pero activas.
 * **Fin de los bloqueos de pacman:** El preflight distingue gestor libre, ocupado y bloqueado por un `db.lck` huérfano. Si una fase se cancela, STK retira únicamente el lock que creó esa misma ejecución (sin proceso de pacman vivo y con fecha posterior al inicio); nunca toca locks ajenos ni mata procesos de terceros. Los bloqueos se derivan a UNLOCK4ME (`sudo stk.sh -U`).

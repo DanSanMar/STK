@@ -41,7 +41,7 @@
 : "${MANUAL_TIMEOUT_EXTRA:=900}"
 # Latido de progreso (solo en TTY; en cron se registran las fases en bitácora).
 : "${AUTO_MOSTRAR_LATIDO:=true}"
-: "${STK_LATIDO_INTERVALO:=5}"
+: "${STK_LATIDO_INTERVALO:=1}"
 # Complementos opcionales del perfil auto (se omiten solos si no están instalados).
 : "${AUTO_FLATPAK_UPDATE:=true}"
 : "${AUTO_SNAP_REFRESH:=true}"
@@ -163,7 +163,7 @@ STK_CMDL_MOTIVO=""
 stk_limpiar_linea() {
     local s="${1:-}" destino="${2:-}"
     s="${s//$'\r'/}"
-    while [[ "$s" =~ $'\e'\[[0-9\;]*[mK] ]]; do
+    while [[ "$s" =~ $'\e'\[[0-9\;?]*[A-Za-z] ]]; do
         s="${s/"${BASH_REMATCH[0]}"/}"
     done
     if [ -n "$destino" ]; then
@@ -172,6 +172,29 @@ stk_limpiar_linea() {
         printf '%s' "$s"
     fi
 }
+
+# Convierte los CR de las barras de progreso en saltos de línea para poder
+# procesarlas en vivo. `tr` almacena en búfer cuando escribe a una tubería, así
+# que en TTY se usa `stdbuf` (si funciona); sin TTY no hace falta inmediatez.
+STK_FILTRO_CR=(cat)
+if command -v tr >/dev/null 2>&1; then
+    if [ -t 1 ] && command -v stdbuf >/dev/null 2>&1 \
+       && [ "$(printf 'a\rb\r' | stdbuf -o0 tr '\r' '\n' 2>/dev/null)" = $'a\nb' ]; then
+        STK_FILTRO_CR=(stdbuf -o0 tr '\r' '\n')
+    else
+        STK_FILTRO_CR=(tr '\r' '\n')
+    fi
+fi
+
+# pacman solo dibuja la barra de descarga si su salida es un terminal. Para ver
+# el porcentaje y la velocidad reales se le da un pseudo-terminal con `script`
+# y STK sigue filtrando esa salida. Si no está disponible (o no soporta -e), se
+# ejecuta directamente y se muestran las líneas "downloading" del gestor.
+STK_SCRIPT_PTY=false
+if command -v script >/dev/null 2>&1 \
+   && script -q -e -c true /dev/null >/dev/null 2>&1; then
+    STK_SCRIPT_PTY=true
+fi
 
 # Marca de actividad: el vigilante de inactividad consulta su mtime.
 stk_progreso_marcar() {
@@ -184,12 +207,32 @@ stk_progreso_marcar() {
 # evita un fork por línea (un `$(...)` por línea ralentizaba la actualización).
 STK_RESUMEN=""
 stk_progreso_resumen_linea() {
-    local gestor="${1:-}" linea
+    local gestor="${1:-}" linea nombre velocidad pct texto
     STK_RESUMEN=""
     stk_limpiar_linea "${2:-}" linea
     [ -n "$linea" ] || return 1
     linea="${linea#"${linea%%[![:space:]]*}"}"
     linea="${linea%"${linea##*[![:space:]]}"}"
+
+    # Barra de descarga de pacman: "paquete  tamaño  velocidad  eta [####] 62%".
+    if [[ "$linea" =~ ^([^[:space:]]+)[[:space:]]+[0-9.]+[[:space:]]*[KMG]?i?B[[:space:]]+([0-9.]+[[:space:]]*[KMG]?i?B/s) ]]; then
+        nombre="${BASH_REMATCH[1]}"
+        velocidad="${BASH_REMATCH[2]}"
+        pct=""
+        [[ "$linea" =~ ([0-9]+)% ]] && pct=" ${BASH_REMATCH[1]}%"
+        STK_RESUMEN="$nombre$pct $velocidad"
+        return 0
+    fi
+    # Progreso genérico de apt/dpkg: "Progress: [ 45%]".
+    if [[ "$linea" =~ ^Progress:[[:space:]]*\[[[:space:]]*([0-9]+)% ]]; then
+        STK_RESUMEN="progreso ${BASH_REMATCH[1]}%"
+        return 0
+    fi
+    # Barra sin nombre de paquete (algunos gestores solo repintan la barra).
+    if [[ "$linea" =~ ^\[[^]]*\][[:space:]]*([0-9]+)% ]]; then
+        STK_RESUMEN="progreso ${BASH_REMATCH[1]}%"
+        return 0
+    fi
 
     case "$linea" in
         ':: Synchronizing package databases...') STK_RESUMEN='sincronizando bases de datos'; return 0 ;;
@@ -213,7 +256,10 @@ stk_progreso_resumen_linea() {
 
     # Contador genérico de pacman y hooks: "(37/212) upgrading firefox".
     if [[ "$linea" =~ ^\(([0-9]+)/([0-9]+)\)[[:space:]]+(.+)$ ]]; then
-        STK_RESUMEN="(${BASH_REMATCH[1]}/${BASH_REMATCH[2]}) ${BASH_REMATCH[3]%...}"
+        texto="${BASH_REMATCH[3]}"
+        texto="${texto%%  *}"
+        texto="${texto%% \[*}"
+        STK_RESUMEN="(${BASH_REMATCH[1]}/${BASH_REMATCH[2]}) ${texto%...}"
         return 0
     fi
     if [[ "$linea" =~ ^Packages\ \(([0-9]+)\) ]]; then
@@ -299,21 +345,46 @@ stk_progreso_aviso() {
     printf '\r\e[K   ⚠ %s\n' "$limpia"
 }
 
+# ¿Es una actualización de barra de progreso (se repinta con CR)? Estas líneas
+# no se vuelcan al log: solo la de 100 %, para que la bitácora no crezca.
+stk_progreso_es_barra() {
+    local linea
+    stk_limpiar_linea "${2:-}" linea
+    case "$linea" in
+        *MiB/s*|*KiB/s*|*GiB/s*|*" B/s"*) return 0 ;;
+    esac
+    [[ "$linea" =~ \[[^]]*\][[:space:]]*[0-9]+% ]] && return 0
+    [[ "$linea" =~ ^[[:space:]]*Progress:[[:space:]]*\[[[:space:]]*[0-9]+% ]] && return 0
+    return 1
+}
+
 # Filtro de salida del gestor: siempre registra, y según el modo muestra.
 # El marcador opcional permite saber que el filtro terminó de volcar el log.
 stk_act_out() {
-    local senal="${1:-}" linea
+    local senal="${1:-}" linea limpia
     while IFS= read -r linea || [ -n "$linea" ]; do
-        [ -n "${STK_ACT_LOG:-}" ] && printf '%s\n' "$linea" >> "$STK_ACT_LOG"
         stk_progreso_marcar
+        stk_limpiar_linea "$linea" limpia
+        # Progreso de descarga: una sola línea viva; al log solo el 100 %.
+        if stk_progreso_es_barra "${Package:-}" "$limpia"; then
+            if stk_progreso_resumen_linea "${Package:-}" "$limpia"; then
+                printf '%s\n' "$STK_RESUMEN" > "${STK_PROGRESO_ARCHIVO:-/dev/null}"
+            fi
+            if [[ "$limpia" == *100%* ]]; then
+                [ -n "${STK_ACT_LOG:-}" ] && printf '%s\n' "${STK_RESUMEN:-$limpia}" >> "$STK_ACT_LOG"
+                [ "${STK_ACT_MODO:-true}" = true ] && printf '%s\n' "${STK_RESUMEN:-$limpia}"
+            fi
+            continue
+        fi
+        [ -n "${STK_ACT_LOG:-}" ] && [ -n "$limpia" ] && printf '%s\n' "$limpia" >> "$STK_ACT_LOG"
         case "${STK_ACT_MODO:-true}" in
             true)
-                printf '%s\n' "$linea"
+                printf '%s\n' "$limpia"
                 ;;
             resumen)
-                if stk_progreso_es_aviso "${Package:-}" "$linea"; then
-                    stk_progreso_aviso "$linea"
-                elif stk_progreso_resumen_linea "${Package:-}" "$linea"; then
+                if stk_progreso_es_aviso "${Package:-}" "$limpia"; then
+                    stk_progreso_aviso "$limpia"
+                elif stk_progreso_resumen_linea "${Package:-}" "$limpia"; then
                     printf '%s\n' "$STK_RESUMEN" > "${STK_PROGRESO_ARCHIVO:-/dev/null}"
                 fi
                 ;;
@@ -408,7 +479,21 @@ stk_vigilar_proceso() {
 stk_cmd_vigilado() {
     local inactividad="$1" maximo="$2"
     shift 2
-    local sello marca vigia pid rc fin_marca intento
+    local sello marca vigia pid rc fin_marca intento cmdstr filtro_pid="" fifo="" pty=false
+    local -a cmd=("$@")
+
+    # pacman solo dibuja su barra de descarga si stdout es un TTY. `script` le
+    # da un pseudo-terminal; el comando registrado en el log sigue siendo el
+    # real. Sin `script` (o si falla) se ejecuta directamente, sin barra.
+    if [ "${STK_SCRIPT_PTY:-false}" = true ]; then
+        case " ${cmd[*]} " in
+            *" pacman "*|*"/pacman "*) pty=true ;;
+        esac
+    fi
+    if [ "$pty" = true ]; then
+        cmdstr=$(printf '%q ' "$@")
+        cmd=(script -q -e -c "${cmdstr% }" /dev/null)
+    fi
 
     sello="${TMPDIR:-/tmp}/stk-sello.$$"
     marca="${TMPDIR:-/tmp}/stk-marca.$$"
@@ -419,8 +504,28 @@ stk_cmd_vigilado() {
     STK_CMDL_MATADO=false
     STK_CMDL_MOTIVO=""
 
-    "$@" </dev/null 9>&- > >(stk_act_out "$fin_marca") 2>&1 &
-    pid=$!
+    if [ "$pty" = true ]; then
+        fifo="${TMPDIR:-/tmp}/stk-fifo.$$"
+        rm -f "$fifo" 2>/dev/null
+        mkfifo "$fifo" 2>/dev/null || fifo=""
+        if [ -z "$fifo" ]; then
+            cmd=("$@")
+            pty=false
+        fi
+    fi
+
+    if [ "$pty" = true ]; then
+        # El lector abre el FIFO primero (se queda esperando al escritor) para
+        # que el gestor nunca se bloquee y el pty de `script` no se procese con
+        # sustitución de procesos, que se cuelga con `script`.
+        "${STK_FILTRO_CR[@]}" < "$fifo" | stk_act_out "$fin_marca" &
+        filtro_pid=$!
+        "${cmd[@]}" </dev/null 9>&- > "$fifo" 2>&1 &
+        pid=$!
+    else
+        "${cmd[@]}" </dev/null 9>&- > >( "${STK_FILTRO_CR[@]}" | stk_act_out "$fin_marca" ) 2>&1 &
+        pid=$!
+    fi
 
     vigia=""
     if { [ -n "$inactividad" ] && [ "$inactividad" -gt 0 ] 2>/dev/null; } \
@@ -432,7 +537,7 @@ stk_cmd_vigilado() {
     wait "$pid"
     rc=$?
 
-    if [ -s "$marca" ] && [ "$rc" -ne 0 ]; then
+    if [ -s "$marca" ]; then
         STK_CMDL_MATADO=true
         STK_CMDL_MOTIVO=$(head -n 1 "$marca" 2>/dev/null)
         [ -z "$STK_CMDL_MOTIVO" ] && STK_CMDL_MOTIVO="inactividad"
@@ -458,6 +563,11 @@ stk_cmd_vigilado() {
         [ -e "$fin_marca" ] && break
         sleep 0.1 2>/dev/null || sleep 1
     done
+    if [ -n "$filtro_pid" ]; then
+        kill "$filtro_pid" 2>/dev/null
+        wait "$filtro_pid" 2>/dev/null
+    fi
+    [ -n "$fifo" ] && rm -f "$fifo" 2>/dev/null
     STK_PROGRESO_SELLO=""
     rm -f "$sello" "$marca" "$fin_marca" 2>/dev/null
     return "$rc"
@@ -498,12 +608,14 @@ stk_latido_iniciar() {
         local ahora detalle frame i=0 total
         local -a frames=('⠋' '⠙' '⠹' '⠸' '⠼' '⠴' '⠦' '⠧' '⠇' '⠏')
         while :; do
-            sleep "${STK_LATIDO_INTERVALO:-5}" 2>/dev/null || break
+            sleep "${STK_LATIDO_INTERVALO:-1}" 2>/dev/null || break
             ahora=$(date +%s 2>/dev/null || echo 0)
             detalle=""
-            [ -n "${STK_PROGRESO_ARCHIVO:-}" ] && detalle=$(tail -n 1 "$STK_PROGRESO_ARCHIVO" 2>/dev/null)
+            if [ -n "${STK_PROGRESO_ARCHIVO:-}" ]; then
+                { IFS= read -r detalle < "$STK_PROGRESO_ARCHIVO"; } 2>/dev/null
+            fi
             [ -z "$detalle" ] && detalle="$fase"
-            detalle=$(printf '%s' "$detalle" | cut -c1-70)
+            detalle="${detalle:0:60}"
             total=$(( ahora - STK_LATIDO_INICIO ))
             frame="${frames[$(( i % 10 ))]}"
             i=$(( i + 1 ))
@@ -977,7 +1089,7 @@ stk_actualizar() {
                     local t_pacman
                     t_pacman=$(date +%s)
                     stk_fase_ejecutar "$PERFIL" "pacman-syu" "pacman -Syu" \
-                        "$AUTO_TIMEOUT_SINACTIVIDAD" pacman -Syu --noconfirm --color never --noprogressbar
+                        "$AUTO_TIMEOUT_SINACTIVIDAD" pacman -Syu --noconfirm --color never
                     rc=$?
                     # Si lo cancelamos nosotros, el lock pudo quedar huérfano.
                     if [ "$rc" -ne 0 ] && [ "${STK_CMDL_MATADO:-false}" = true ]; then

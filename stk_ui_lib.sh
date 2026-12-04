@@ -4,7 +4,7 @@
 # ==============================================================================
 
 # Versión única del ecosistema STK. Cada módulo añade su sufijo al mostrarla.
-STK_VERSION="7.1.26"
+STK_VERSION="7.1.27"
 
 # Valores por defecto para módulos que no definen la paleta completa.
 NEGRITA="${NEGRITA:-\e[1m}"

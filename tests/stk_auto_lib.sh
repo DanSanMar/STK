@@ -67,6 +67,55 @@ check "installing zypper" \
     "$(resumen zypper '(1/3) Installing: firefox-120.0-1.x86_64')" \
     '(1/3) Installing: firefox-120.0-1.x86_64'
 
+printf '=== barras de progreso en vivo ===\n'
+stk_progreso_es_barra pacman ' firefox-120.0-1-x86_64 12.3 MiB 5.2 MiB/s 00:10 [#####     ] 62%' && v=si || v=no
+check "barra pacman detectada" "$v" "si"
+stk_progreso_es_barra pacman '(37/212) upgrading firefox' && v=si || v=no
+check "contador no es barra" "$v" "no"
+stk_progreso_es_barra apt 'Progress: [ 45%]' && v=si || v=no
+check "barra apt detectada" "$v" "si"
+check "resumen de barra pacman" \
+    "$(resumen pacman ' firefox-120.0-1-x86_64   12.3 MiB  5.2 MiB/s 00:10 [#####     ]  62%')" \
+    'firefox-120.0-1-x86_64 62% 5.2 MiB/s'
+check "resumen de barra sin porcentaje" \
+    "$(resumen pacman ' firefox-120.0-1-x86_64   12.3 MiB  5.2 MiB/s 00:10 [#####     ]')" \
+    'firefox-120.0-1-x86_64 5.2 MiB/s'
+check "resumen de barra apt" "$(resumen apt 'Progress: [ 45%]')" 'progreso 45%'
+check "resumen de barra sin nombre" "$(resumen pacman '[#####     ] 62%')" 'progreso 62%'
+check "barra de transaccion detectada" \
+    "$(stk_progreso_es_barra pacman '(1/2) upgrading firefox    [####      ]  45%' && echo si)" \
+    'si'
+check "resumen de barra de transaccion" \
+    "$(resumen pacman '(1/2) upgrading firefox                        [####      ]  45%')" \
+    '(1/2) upgrading firefox'
+check "filtro CR separa lineas" \
+    "$(printf 'a\rb\r' | "${STK_FILTRO_CR[@]}")" \
+    $'a\nb'
+
+# Filtro completo: las barras intermedias no deben inflar el log.
+LOG_PRUEBA="$TMP_TEST/act.log"
+EST_PRUEBA="$TMP_TEST/act.estado"
+STK_ACT_LOG="$LOG_PRUEBA"
+STK_ACT_MODO=resumen
+STK_PROGRESO_ARCHIVO="$EST_PRUEBA"
+Package=pacman
+stk_act_out <<'EOF'
+:: Retrieving packages...
+
+ firefox-120.0-1-x86_64 12.3 MiB 5.2 MiB/s 00:10 [#####     ] 10%
+ firefox-120.0-1-x86_64 12.3 MiB 5.2 MiB/s 00:10 [##########] 100%
+error: boom
+
+EOF
+check "barra intermedia no va al log" "$(grep -c '10%' "$LOG_PRUEBA")" "0"
+check "barra final va al log" "$(grep -c 'firefox-120.0-1-x86_64 100% 5.2 MiB/s' "$LOG_PRUEBA")" "1"
+check "error real va al log" "$(grep -c 'error: boom' "$LOG_PRUEBA")" "1"
+check "lineas vacias no van al log" "$(grep -c '^$' "$LOG_PRUEBA")" "0"
+check "estado vivo con la barra" "$(cat "$EST_PRUEBA")" \
+    'firefox-120.0-1-x86_64 100% 5.2 MiB/s'
+STK_ACT_LOG=""
+STK_PROGRESO_ARCHIVO=""
+
 printf '=== deteccion de avisos ===\n'
 stk_progreso_es_aviso apt 'E: Sub-process /usr/bin/dpkg returned an error code (1)' && v=si || v=no
 check "error apt" "$v" "si"
