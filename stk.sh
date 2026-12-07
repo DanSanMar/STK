@@ -1134,6 +1134,7 @@ modo_auto() {
     local RES_SERVICIOS="Sin procesar"
     local ESPACIO_LIBERADO_MB=0
     local FALLO_CRITICO=false
+    local ACT_CANCELADA=false
     local AUDITORIA_EJECUTADA=false
     local -a FLATPAKS_ACT=() SNAPS_ACT=() TIEMPOS=()
     local -a PKGS_ACTUALIZADOS=()
@@ -1182,6 +1183,7 @@ modo_auto() {
         echo ""
 
         if [ "$PRE_RED" != "ok" ] || [ "$PRE_ESPACIO_OK" != true ] || [ "$PRE_GESTOR_LIBRE" != true ]; then
+            ACT_DETALLE_ESTADO="no_ejecutado"
             if [ "$PRE_RED" != "ok" ]; then
                 RES_ACTUALIZACION="⏭ Omitida por el preflight: sin conexión a Internet."
             elif [ "$PRE_ESPACIO_OK" != true ]; then
@@ -1201,7 +1203,7 @@ modo_auto() {
             case "$ESTADO_ACT" in
                 0)   [ "$STK_ABORTADO" != true ] && pintar "$VERDE" "   └─ $RES_ACTUALIZACION" ;;
                 130) pintar "$AMARILLO" "   └─ $RES_ACTUALIZACION" ;;
-                124) pintar "$ROJO" "   └─ $RES_ACTUALIZACION"; FALLO_CRITICO=true ;;
+                124) pintar "$AMARILLO" "   └─ $RES_ACTUALIZACION"; ACT_CANCELADA=true ;;
                 *)   pintar "$ROJO" "   └─ $RES_ACTUALIZACION"; FALLO_CRITICO=true ;;
             esac
 
@@ -1296,18 +1298,28 @@ modo_auto() {
     T_FIN=$(date +%s)
     DURACION=$(( T_FIN - T_INICIO ))
 
-    # Resultado global y código de salida
+    # Resultado global y código de salida: estado inequívoco, sin ambigüedad
+    # entre "cancelado", "con avisos" y "error".
     local resultado="ok" rc=0
+    local estado_final_txt="✔ Completado correctamente"
+    local motivo_cancelacion=""
     [[ "$SCORE_SEGURIDAD" =~ ^[0-9]+$ ]] || SCORE_SEGURIDAD=0
     if [ "$STK_ABORTADO" = true ]; then
         resultado="cancelado por el usuario"; rc=130
+        estado_final_txt="⏹ Cancelado por el usuario"
+    elif [ "$ACT_CANCELADA" = true ]; then
+        motivo_cancelacion=$(stk_motivo_cancelacion)
+        resultado="cancelado por vigilancia ($motivo_cancelacion)"; rc=124
+        estado_final_txt="⏹ Cancelado por vigilancia: $motivo_cancelacion"
     elif [ "$FALLO_CRITICO" = true ]; then
         resultado="error"; rc=2
+        estado_final_txt="❌ Error en la ejecución"
     elif [ ${#PRE_AVISOS[@]} -gt 0 ] || [ ${#SEC_ALERTAS[@]} -gt 0 ] \
          || [ ${#SVC_FAILED_ARR[@]} -gt 0 ] || [ "$REBOOT_REQUIRED" = true ] \
          || [ "$KERNEL_PENDIENTE" = true ] \
          || { [ "$AUDITORIA_EJECUTADA" = true ] && [ "$SCORE_SEGURIDAD" -lt 80 ]; }; then
         resultado="avisos"; rc=1
+        estado_final_txt="⚠ Completado con avisos"
     fi
 
     echo ""
@@ -1331,7 +1343,7 @@ modo_auto() {
     fi
     echo -e "${AMARILLO}➤ Snapshot previo:${RESET}     ${BLANCO}${SNAPSHOT_METODO}${RESET}"
     echo -e "${AMARILLO}➤ Espacio liberado:${RESET}    ${BLANCO}${ESPACIO_LIBERADO_MB} MB${RESET}"
-    echo -e "${AMARILLO}➤ Resultado:${RESET}           ${BLANCO}${resultado}${RESET}\n"
+    echo -e "${AMARILLO}➤ Estado final:${RESET}         ${BLANCO}${estado_final_txt} (código $rc)${RESET}\n"
 
     echo -e "${NEGRITA}${MAGENTA}RESULTADOS POR MÓDULO:${RESET}"
     printf '%s\n' "${PASOS_EJECUTADOS[@]}" | grep -qx "actualizacion" && echo -e " ${AZUL}• Actualización:${RESET} $RES_ACTUALIZACION"
@@ -1346,20 +1358,39 @@ modo_auto() {
         for inc in "${ACT_INCIDENCIAS[@]}"; do echo -e "   • $inc"; done
     fi
 
-    # Desglose detallado si se detectaron paquetes actualizados
-    if [ ${#PKGS_ACTUALIZADOS[@]} -gt 0 ] || [ ${#FLATPAKS_ACT[@]} -gt 0 ] || [ ${#SNAPS_ACT[@]} -gt 0 ]; then
-        echo -e "\n${AMARILLO}📦 Detalle de Paquetes Actualizados:${RESET}"
-
-        if [ ${#PKGS_ACTUALIZADOS[@]} -gt 0 ]; then
-            echo -e "   ${AZUL_BRILLANTE}• Sistema ($ETIQUETA_GESTOR):${RESET} ${PKGS_ACTUALIZADOS[*]}"
-        fi
-        if [ ${#FLATPAKS_ACT[@]} -gt 0 ]; then
-            echo -e "   ${AZUL_BRILLANTE}• Flatpak:${RESET} ${FLATPAKS_ACT[*]}"
-        fi
-        if [ ${#SNAPS_ACT[@]} -gt 0 ]; then
-            echo -e "   ${AZUL_BRILLANTE}• Snap:${RESET} ${SNAPS_ACT[*]}"
-        fi
-    fi
+    # Desglose siempre visible: "sin cambios" también es un resultado real.
+    echo -e "\n${AMARILLO}📦 Detalle de Paquetes Actualizados:${RESET}"
+    case "${ACT_DETALLE_ESTADO:-no_ejecutado}" in
+        sin_cambios)
+            echo -e "   ${VERDE}• Sin cambios:${RESET} no había actualizaciones pendientes."
+            ;;
+        cancelado)
+            echo -e "   ${AMARILLO}• No disponible:${RESET} la actualización se canceló${motivo_cancelacion:+ ($motivo_cancelacion)}."
+            ;;
+        sin_detalle)
+            echo -e "   ${AMARILLO}• No aplicable:${RESET} imagen del sistema preparada; reinicia para aplicar."
+            ;;
+        ok)
+            if [ ${#PKGS_ACTUALIZADOS[@]} -gt 0 ]; then
+                echo -e "   ${AZUL_BRILLANTE}• Sistema ($ETIQUETA_GESTOR):${RESET} ${#PKGS_ACTUALIZADOS[@]} paquete(s): ${PKGS_ACTUALIZADOS[*]}"
+            else
+                echo -e "   ${VERDE}• Sistema ($ETIQUETA_GESTOR):${RESET} sin cambios."
+            fi
+            if [ ${#FLATPAKS_ACT[@]} -gt 0 ]; then
+                echo -e "   ${AZUL_BRILLANTE}• Flatpak:${RESET} ${#FLATPAKS_ACT[@]} aplicación(es): ${FLATPAKS_ACT[*]}"
+            elif [ -n "${RES_FLATPAK:-}" ]; then
+                echo -e "   ${VERDE}• Flatpak:${RESET} sin cambios."
+            fi
+            if [ ${#SNAPS_ACT[@]} -gt 0 ]; then
+                echo -e "   ${AZUL_BRILLANTE}• Snap:${RESET} ${#SNAPS_ACT[@]} paquete(s): ${SNAPS_ACT[*]}"
+            elif [ -n "${RES_SNAP:-}" ]; then
+                echo -e "   ${VERDE}• ${RES_SNAP#Snap: }${RESET}"
+            fi
+            ;;
+        *)
+            echo -e "   ${AMARILLO}• No disponible:${RESET} la actualización no se ejecutó o no se pudo comprobar."
+            ;;
+    esac
 
     if [ ${#SEC_ALERTAS[@]} -gt 0 ]; then
         echo -e "\n${AMARILLO}⚠️ Alertas de Seguridad Detectadas:${RESET}"

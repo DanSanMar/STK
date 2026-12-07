@@ -175,6 +175,90 @@ stk_pacman_lock_limpiar_propio false "$inicio"; limpio=$?
 check "retira el lock propio" "$limpio" "0"
 check "el lock propio desaparece" "$queda" "no"
 
+printf '=== comando en una sola línea ===\n'
+STK_ACT_LOG="$TMP_TEST/cmd.log"
+: > "$STK_ACT_LOG"
+salida=$(stk_act_cmd "pacman -Syu" pacman -Syu)
+stk_limpiar_linea "$salida" salida_limpia
+check "comando único pacman" "$salida_limpia" '   $ pacman -Syu'
+salida=$(stk_act_cmd "apt upgrade" timeout --kill-after=30s 300 apt-get upgrade -y \
+    -o Acquire::http::Timeout=30 -o 'Dpkg::Options::=--force-confold')
+stk_limpiar_linea "$salida" salida_limpia
+check "comando único apt sin opciones" "$salida_limpia" '   $ apt-get upgrade -y'
+check "sin límite de tiempo en pantalla" \
+    "$(printf '%s\n' "$salida" | grep -c 'límite de tiempo')" "0"
+check "comando exacto en el log" \
+    "$(grep -c -- 'timeout --kill-after=30s 300 apt-get upgrade -y -o Acquire::http::Timeout=30 -o Dpkg::Options::=--force-confold' "$STK_ACT_LOG")" "1"
+STK_ACT_LOG=""
+
+printf '=== avisos de vigilancia ===\n'
+stk_cmd_vigilado() { return 0; }
+salida=$(stk_fase_ejecutar AUTO apt-update "apt update" 600 apt-get update -y)
+check "sin aviso antes de la fase" \
+    "$(printf '%s\n' "$salida" | grep -c 'se cancela tras')" "0"
+stk_limpiar_linea "$salida" salida_limpia
+check "la fase muestra el comando" "$salida_limpia" '   $ apt-get update -y'
+stk_cmd_vigilado() { STK_CMDL_MOTIVO=maximo; return 124; }
+salida=$(stk_fase_ejecutar AUTO apt-upgrade "apt upgrade" 600 apt-get upgrade -y)
+check "sin aviso aunque se cancele" \
+    "$(printf '%s\n' "$salida" | grep -c 'se cancela tras')" "0"
+# Se llama sin $(...) para que ACT_MOTIVO persista en el proceso de pruebas.
+stk_fase_ejecutar AUTO apt-upgrade "apt upgrade" 600 apt-get upgrade -y >/dev/null
+check "motivo de cancelación" "$ACT_MOTIVO" "maximo"
+check "texto de cancelación" "$(stk_motivo_cancelacion maximo)" "tiempo máximo (7200s)"
+
+printf '=== paquetes realmente procesados ===\n'
+cat > "$TMP_TEST/apt.log" <<'EOF'
+Get:1 http://deb.debian.org/debian bookworm/main amd64 firefox amd64 120.0-1 [70.0 MB]
+Unpacking firefox (120.0-1) over (119.0-1) ...
+Setting up firefox (120.0-1) ...
+Unpacking bash (5.2-1) over (5.1-1) ...
+Unpacking bash (5.2-1) over (5.1-1) ...
+EOF
+stk_extraer_paquetes_log apt "$TMP_TEST/apt.log"
+check "apt: solo desempaquetados, sin duplicados" "${STK_PKGS_ACT[*]}" "firefox bash"
+
+cat > "$TMP_TEST/pacman.log" <<'EOF'
+:: Synchronizing package databases...
+(1/3) upgrading firefox
+(2/3) installing nano
+(3/3) upgrading firefox
+EOF
+stk_extraer_paquetes_log pacman "$TMP_TEST/pacman.log"
+check "pacman: nombres sin versión" "${STK_PKGS_ACT[*]}" "firefox nano"
+
+cat > "$TMP_TEST/dnf.log" <<'EOF'
+  Upgrading        : firefox-120.0-1.fc39.x86_64
+  Installing       : nano-7.2-1.fc39.x86_64
+EOF
+stk_extraer_paquetes_log dnf "$TMP_TEST/dnf.log"
+check "dnf: nombres normalizados" "${STK_PKGS_ACT[*]}" "firefox nano"
+
+cat > "$TMP_TEST/zypper.log" <<'EOF'
+(1/2) Installing: firefox-120.0-1.x86_64
+(2/2) Upgrading: nano-7.2-1.x86_64
+EOF
+stk_extraer_paquetes_log zypper "$TMP_TEST/zypper.log"
+check "zypper: nombres normalizados" "${STK_PKGS_ACT[*]}" "firefox nano"
+
+cat > "$TMP_TEST/apk.log" <<'EOF'
+Upgrading bash (5.2.26-r0 -> 5.2.37-r0)
+Installing nano (7.2-r0)
+EOF
+stk_extraer_paquetes_log apk "$TMP_TEST/apk.log"
+check "apk: nombres" "${STK_PKGS_ACT[*]}" "bash nano"
+
+cat > "$TMP_TEST/flatpak.log" <<'EOF'
+Updating org.mozilla.firefox/x86_64/stable to 120.0
+Installing org.gnome.gedit/x86_64/stable
+EOF
+stk_extraer_paquetes_log flatpak "$TMP_TEST/flatpak.log"
+check "flatpak: id sin rama" "${STK_PKGS_ACT[*]}" "org.mozilla.firefox org.gnome.gedit"
+
+: > "$TMP_TEST/vacio.log"
+stk_extraer_paquetes_log apt "$TMP_TEST/vacio.log"
+check "sin cambios: array vacío" "${#STK_PKGS_ACT[@]}" "0"
+
 echo ""
 if [ "$falla" -eq 0 ]; then
     echo "RESULTADO: OK"

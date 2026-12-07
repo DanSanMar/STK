@@ -4,7 +4,7 @@
 <img width="500" height="300" alt="STK Banner" src="https://github.com/DanSanMar/STK/blob/main/img/1.png" />
 
 <!-- ETIQUETAS ESENCIALES -->
-![Version](https://img.shields.io/badge/versión-7.1.27-blue?style=flat-square&logo=github)
+![Version](https://img.shields.io/badge/versión-7.1.28-blue?style=flat-square&logo=github)
 ![Estado](https://img.shields.io/badge/estado-En%20Desarrollo-yellow?style=flat-square&logo=github)
 ![Linux](https://img.shields.io/badge/plataforma-Linux-success?style=flat-square&logo=linux)
 ![Bash](https://img.shields.io/badge/bash-4.0+-brightgreen?style=flat-square&logo=gnu-bash)
@@ -13,7 +13,7 @@
 ![GitHub stars](https://img.shields.io/github/stars/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 ![GitHub last commit](https://img.shields.io/github/last-commit/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 
-# 🛠️ STK - System Tool Kit (v7.1.27)
+# 🛠️ STK - System Tool Kit (v7.1.28)
 
 </div>
 
@@ -48,7 +48,7 @@
 * **Compatibilidad (fase 1):** Nueva capa de degradación elegante en `stk_header.sh`: sanea `TERM` desconocido (Ghostty, Kitty, tmux…), detecta la versión real de `fzf` antes de usar sockets UNIX (`--listen` requiere ≥ 0.66), retira opciones no soportadas, ignora `FZF_DEFAULT_OPTS` en los menús, sustituye `clear`/`tput` por secuencias ANSI y ofrece menú textual sin TTY. Avisos deduplicados, resumen al salir y flag `-d, --diagnostico`.
 * **Compatibilidad (fase 2):** Todos los módulos (`hard4me`, `jobs4me`, `dash4me`, `proc4me`, `stop4me`, `stk_cron`, `install4me`, `localscan4me`) cargan la capa, sustituyen `clear`/`tput` por los equivalentes ANSI y enrutan sus menús FZF por `stk_fzf_ejecutar`, heredando los fallbacks.
 * **Compatibilidad (fase 3):** El resto de selectores (menús secundarios, exploradores de directorios y backups, selecciones interactivas y búsquedas de logs e informes) también pasan por el wrapper. Se añade aviso de locale sin UTF-8, el chequeo de red deja de ser un error fatal y la detección de TTY usa `/dev/tty` para no dar falsos avisos dentro de `$(...)`.
-* **Actualización con dos perfiles:** `stk_auto_lib.sh` separa el **perfil auto** (directo, una sola pasada, sin preguntas, `upgrade` —nunca `full-upgrade` por defecto—, sin `dpkg --configure -a` automático, timeouts por fase con `SIGKILL` de respaldo, stdin `/dev/null` y fd del lock cerrado en los hijos) del **perfil manual profesional** (menú con perfiles Personal/Servidor/Personalizado: estrategia `upgrade`/`full-upgrade`/simulación, Flatpak/Snap, autoremove, caché y política de reparación dpkg, con confirmación previa). Ambos comparten lock, preflight y bitácora. El modo auto muestra un latido de progreso en TTY y registra inicio/fin/código/duración de cada fase con etiqueta `[AUTO]` o `[MANUAL]`; el resumen final incluye las duraciones por fase.
+* **Actualización con dos perfiles:** `stk_auto_lib.sh` separa el **perfil auto** (directo, una sola pasada, sin preguntas, `upgrade` —nunca `full-upgrade` por defecto—, sin `dpkg --configure -a` automático, timeouts por fase con `SIGKILL` de respaldo, stdin `/dev/null` y fd del lock cerrado en los hijos) del **perfil manual profesional** (menú con perfiles Personal/Servidor/Personalizado: estrategia `upgrade`/`full-upgrade`/simulación, Flatpak/Snap, autoremove, caché y política de reparación dpkg, con confirmación previa). Ambos comparten lock, preflight y bitácora. El modo auto muestra un latido de progreso en TTY y registra inicio/fin/código/duración de cada fase con etiqueta `[AUTO]` o `[MANUAL]`; el resumen final incluye las duraciones por fase, el detalle real de paquetes (también cuando no hay cambios) y un estado final inequívoco: completado, completado con avisos, cancelado (con motivo) o error.
 * **Snap y Flatpak son opcionales:** Si el comando no está instalado, STK omite ese bloque sin error. En el perfil auto se pueden desactivar con `AUTO_FLATPAK_UPDATE=false` y `AUTO_SNAP_REFRESH=false`. Para Snap se comprueba primero si hay paquetes instalados y se usa `snap refresh --list` (solo lectura) para no refrescar si no hay nada pendiente. **Snap no es necesario para las instantáneas de STK**: `stk_snapshot` usa `snapper`, `timeshift` o, como mínimo, una lista de paquetes en `/var/lib/stk/snapshots`, y funciona igual en ext4, XFS o btrfs.
 ---
 <div align="center">
@@ -143,7 +143,7 @@ El script lee las variables de `/etc/os-release` con lógica de caída escalonad
 * **Programador (Cron):** Integración con `stk_cron.sh` para la automatización y consulta de tareas programadas en el sistema. El wrapper y el modo auto comparten `stk_auto_lib.sh` y el mismo lock `flock`. Las notificaciones de escritorio no instalan dependencias por su cuenta, leen el último bloque completo del resumen y se activan/desactivan desde la opción **5. Notificaciones** del menú de tareas automáticas.
 
 ### 🤖 Modo Auto Integral
-* **Modo auto directo:** Ejecuta sin checklist un flujo seguro y práctico: actualización, limpieza segura, auditoría y revisión de servicios. Sin terminal interactiva funciona igual, con las mismas protecciones (lock, preflight, snapshot y bitácora).
+* **Modo auto directo:** Ejecuta sin checklist un flujo seguro y práctico: actualización, limpieza segura, auditoría y revisión de servicios. Sin terminal interactiva funciona igual, con las mismas protecciones (lock, preflight, snapshot y bitácora). Si una fase se cancela por inactividad o por el tope de tiempo, se explica el motivo y se devuelve el código `124`; no se presenta como un error genérico.
 * **Preflight:** Comprueba red, espacio libre, gestor de paquetes ocupado y batería antes de empezar. Si algo no es seguro, omite la actualización y continúa con el resto.
 * **Snapshot previo:** Punto de recuperación con `snapper`, `timeshift` o respaldo de la lista de paquetes en `/var/lib/stk/snapshots/`.
 * **Ejecución robusta:** Lock `flock` compartido con el cron contra ejecuciones simultáneas, timeouts por paso y `Ctrl+C` que libera el bloqueo y vuelve al menú.
@@ -202,14 +202,20 @@ Si ya has clonado STK, ejecuta `sudo ./stk.sh` y elige `s` cuando falten herrami
 
 ## 📝 Registro de Cambios
 
-### 📝 v7.1.27 (Actual)
+### 📝 v7.1.28 (Actual)
+* **Sin avisos engañosos en modo auto:** La línea «se cancela tras 600 s sin actividad o 7200 s en total» ya no se muestra antes de cada fase. Los umbrales se registran en la bitácora y solo se avisa en pantalla si la fase se cancela realmente, indicando el motivo (inactividad, tiempo máximo o usuario). El resumen termina con un **estado final inequívoco**: completado, completado con avisos, cancelado o error, con su código.
+* **Un solo comando en pantalla:** Cada fase muestra únicamente `$ comando real`, sin la etiqueta repetida ni la línea del `timeout`. El comando exacto (con envoltorio y opciones) y el límite siguen en el log de detalle y en la bitácora.
+* **Detalle de paquetes con resultado real:** El bloque «Detalle de Paquetes Actualizados» aparece siempre. Se extrae de la salida real de cada gestor (APT, pacman, DNF, zypper, APK, Flatpak y Snap), se deduplica y distingue entre *sin cambios*, *cancelado*, *no ejecutado* y *sin detalle aplicable*. APT ya no cuenta los paquetes pendientes previos como si estuvieran instalados.
+* **Código de salida:** una cancelación por vigilancia devuelve `124` (antes se informaba como error genérico `2`).
+
+### 📝 v7.1.27
 * **Barra de descarga en vivo:** En modo auto, pacman ya no oculta la barra (`--noprogressbar`) y STK le da un pseudo-terminal (`script`) para que muestre el porcentaje y la velocidad reales aunque su salida se filtre. Sus actualizaciones (separadas por retorno de carro) se reducen a una única línea que se sobrescribe en el sitio: paquete, porcentaje, velocidad, fase y tiempo transcurrido. Los errores y avisos reales siguen imprimiéndose de forma permanente.
 * **Bitácora sin ruido:** Los repintados intermedios de la barra no se guardan; solo la línea final al 100 % de cada paquete, ya sin códigos ANSI. Así se ve el progreso real sin que el log de detalle crezca sin control.
 * **Con red de seguridad:** Si `script` no está disponible (o no soporta `-e`), pacman se ejecuta directamente y STK resume sus líneas de descarga. Sin terminal, el progreso se procesa igual y la actualización termina correctamente; simplemente se actualiza por bloques.
 
 ### 📝 v7.1.26
 * **Progreso real sin ruido en modo auto:** La actualización deja de parecer congelada. Se muestra una única línea viva con la fase, la última actividad del gestor y el tiempo transcurrido (`(37/212) upgrading firefox`, `descargando …`, `aplicando cambios`). Los errores y avisos reales se imprimen de forma permanente; el resto de la salida sigue yendo al log de detalle y a la bitácora.
-* **Vigilancia por inactividad:** Cada fase del gestor se cancela solo si deja de emitir salida durante `AUTO_TIMEOUT_SINACTIVIDAD` (600 s) o supera `AUTO_TIMEOUT_MAXIMO` (7200 s). Se elimina el timeout fijo de 900 s que mataba actualizaciones largas pero activas.
+* **Vigilancia por inactividad:** Cada fase del gestor se cancela solo si deja de emitir salida durante `AUTO_TIMEOUT_SINACTIVIDAD` (600 s) o supera `AUTO_TIMEOUT_MAXIMO` (7200 s). Se elimina el timeout fijo de 900 s que mataba actualizaciones largas pero activas. Desde v7.1.28 los umbrales no se imprimen antes de cada fase: solo aparece el motivo si la fase llega a cancelarse.
 * **Fin de los bloqueos de pacman:** El preflight distingue gestor libre, ocupado y bloqueado por un `db.lck` huérfano. Si una fase se cancela, STK retira únicamente el lock que creó esa misma ejecución (sin proceso de pacman vivo y con fecha posterior al inicio); nunca toca locks ajenos ni mata procesos de terceros. Los bloqueos se derivan a UNLOCK4ME (`sudo stk.sh -U`).
 * **Ctrl+C controlado:** Cancelar el modo auto detiene el gestor y su árbol de procesos, evita dejar el lock cogido y presenta el resumen como «cancelado por el usuario».
 * **Pruebas de la librería:** Nuevo `tests/stk_auto_lib.sh` con invariantes del resumen de progreso, la clasificación del estado del gestor y la limpieza segura del lock propio.
@@ -226,7 +232,7 @@ Si ya has clonado STK, ejecuta `sudo ./stk.sh` y elige `s` cuando falten herrami
 * **Falsas incidencias eliminadas:** Las líneas `[STK] CMD:` que STK escribe en el log (y que contienen `Timeout`/`lock` en las opciones) ya no se cuentan como incidencias de actualización.
 
 ### 📝 v7.1.22
-* **Comandos por fase más legibles:** En modo auto se muestra el comando real precedido de `$` (como se escribiría en la terminal) y el envoltorio `timeout` ya no aparece mezclado: se sustituye por una línea `└ límite de tiempo: Ns (timeout; evita que se cuelgue)`. El comando exacto con timeout sigue en el log de detalle y en la bitácora.
+* **Comandos por fase más legibles:** En modo auto se muestra el comando real precedido de `$` (como se escribiría en la terminal) y el envoltorio `timeout` ya no aparece mezclado: ahora se omite por completo en pantalla: queda una sola línea `$ comando real`. El comando exacto con timeout y el límite siguen en el log de detalle y en la bitácora.
 
 ### 📝 v7.1.21
 * **Pausa antes del resumen en modo auto:** El flujo se detiene antes de mostrar el informe y resumen final; tras pulsar Enter se limpia la pantalla y se presenta el resumen, para que no haya que subir a revisarlo.

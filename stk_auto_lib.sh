@@ -421,14 +421,13 @@ stk_act_cmd() {
         visible="${visible:+$visible }$palabra"
     done
     [ -z "$visible" ] && visible="$*"
-    pintar "${AZUL_BRILLANTE:-}" "   ➤ $desc"
+    # Una sola línea en pantalla: el comando real, sin etiqueta duplicada y sin
+    # el envoltorio timeout. El comando exacto y el límite quedan en la bitácora.
     printf '   %b$%b %s\n' "${VERDE_BRILLANTE:-}" "${RESET:-}" "$visible"
-    if [ -n "$segundos" ]; then
-        printf '   %b└ límite de tiempo: %ss (timeout; evita que se cuelgue)%b\n' \
-            "${GRIS_CLARO:-}" "$segundos" "${RESET:-}"
-    fi
     printf '[STK] CMD: %s\n' "$completa" >> "${STK_ACT_LOG:-/dev/null}"
-    registrar_log "$LOG_INFO" "[AUTO] CMD: $completa"
+    registrar_log "$LOG_INFO" "[AUTO] CMD${desc:+ ($desc)}: $completa"
+    [ -n "$segundos" ] && \
+        registrar_log "$LOG_INFO" "[AUTO] LÍMITE de tiempo: ${segundos}s (timeout; evita que se cuelgue)"
 }
 
 # Envía una señal a un proceso y a todos sus descendientes (hooks de pacman,
@@ -641,10 +640,9 @@ stk_fase_ejecutar() {
     shift 4
 
     stk_act_cmd "$desc" "$@"
-    if [ -n "$inactividad" ] && [ "$inactividad" -gt 0 ] 2>/dev/null; then
-        printf '   %b└ se cancela tras %ss sin actividad o %ss en total (evita bloqueos)%b\n' \
-            "${GRIS_CLARO:-}" "$inactividad" "${AUTO_TIMEOUT_MAXIMO:-0}" "${RESET:-}"
-    fi
+    # Los umbrales se registran, pero no se imprimen antes de la fase: solo se
+    # avisa en pantalla si la fase llega a cancelarse (ver stk_actualizar).
+    registrar_log "$LOG_INFO" "[$perfil] VIGILANCIA: $fase | ${inactividad:-0}s sin salida / ${AUTO_TIMEOUT_MAXIMO:-0}s totales"
 
     local inicio fin rc
     inicio=$(date +%s)
@@ -972,6 +970,77 @@ stk_extraer_incidencias() {
 }
 
 # ==============================================================================
+#  PAQUETES REALMENTE PROCESADOS
+#  Lee la salida capturada de cada fase (ya limpia de ANSI/CR) y deja los
+#  nombres en STK_PKGS_ACT, sin duplicados. No consulta listados previos: lo que
+#  cuenta es lo que el gestor ha hecho, no lo que tenía pendiente.
+#  Uso: stk_extraer_paquetes_log <gestor> <archivo>
+# ==============================================================================
+STK_PKGS_ACT=()
+stk_extraer_paquetes_log() {
+    local gestor="${1:-}" archivo="${2:-}" linea nombre
+    STK_PKGS_ACT=()
+    [ -n "$archivo" ] && [ -r "$archivo" ] || return 0
+
+    local -A visto=()
+    while IFS= read -r linea || [ -n "$linea" ]; do
+        nombre=""
+        case "$gestor" in
+            apt)
+                if [[ "$linea" =~ ^[[:space:]]*Unpacking[[:space:]]+([^[:space:]]+) ]]; then
+                    nombre="${BASH_REMATCH[1]}"
+                fi
+                ;;
+            pacman)
+                if [[ "$linea" =~ ^\([0-9]+/[0-9]+\)[[:space:]]+(upgrading|installing|reinstalling|downgrading)[[:space:]]+([^[:space:]]+) ]]; then
+                    nombre="${BASH_REMATCH[2]}"
+                fi
+                ;;
+            dnf)
+                if [[ "$linea" =~ ^[[:space:]]*(Upgrading|Installing|Reinstalling|Downgrading)[[:space:]]*:[[:space:]]*([^[:space:]]+) ]]; then
+                    nombre="${BASH_REMATCH[2]}"
+                fi
+                ;;
+            zypper)
+                if [[ "$linea" =~ ^[[:space:]]*\([0-9]+/[0-9]+\)[[:space:]]+(Installing|Upgrading|Removing)[[:space:]]*:[[:space:]]*([^[:space:]]+) ]]; then
+                    nombre="${BASH_REMATCH[2]}"
+                fi
+                ;;
+            apk)
+                if [[ "$linea" =~ ^[[:space:]]*(Upgrading|Installing)[[:space:]]+([^[:space:]]+) ]]; then
+                    nombre="${BASH_REMATCH[2]}"
+                    nombre="${nombre%(}"   # "bash (1.0 -> 1.1)" -> "bash"
+                fi
+                ;;
+            flatpak)
+                if [[ "$linea" =~ ^(Updating|Installing)[[:space:]]+([^[:space:]]+) ]]; then
+                    nombre="${BASH_REMATCH[2]}"
+                    nombre="${nombre%%/*}"   # ref: id/arch/rama -> id
+                fi
+                ;;
+            *) return 0 ;;
+        esac
+        [ -z "$nombre" ] && continue
+        case "$gestor" in
+            dnf|zypper) nombre="${nombre%%-[0-9]*}" ;;  # quita versión/arquitectura
+        esac
+        [ -n "$nombre" ] || continue
+        [ -n "${visto[$nombre]:-}" ] && continue
+        visto[$nombre]=1
+        STK_PKGS_ACT+=("$nombre")
+    done < "$archivo"
+}
+
+# Motivo de cancelación en una sola frase, compartida con el resumen final.
+stk_motivo_cancelacion() {
+    case "${1:-${ACT_MOTIVO:-inactividad}}" in
+        maximo)  printf 'tiempo máximo (%ss)' "${AUTO_TIMEOUT_MAXIMO:-0}" ;;
+        usuario) printf 'usuario' ;;
+        *)       printf 'sin actividad (%ss)' "${AUTO_TIMEOUT_SINACTIVIDAD:-600}" ;;
+    esac
+}
+
+# ==============================================================================
 #  ACTUALIZACIÓN UNIFICADA (PERFIL AUTO)
 #  Una sola pasada: sin prompts, con fases acotadas y NUNCA full-upgrade salvo
 #  configuración explícita. Se usa tanto en modo_auto como en el cron.
@@ -990,6 +1059,7 @@ stk_actualizar() {
     ACT_INCIDENCIAS=()
     RES_ACTUALIZACION="Sin procesar"
     ACT_FASES=()
+    ACT_DETALLE_ESTADO="no_ejecutado"   # lo ajusta el resumen final
 
     local PERFIL="AUTO"
     local ETIQUETA_GESTOR="${Package}"
@@ -1034,7 +1104,8 @@ stk_actualizar() {
     else
         case "${Package:-unknown}" in
             apt)
-                mapfile -t PKGS_ACTUALIZADOS < <(apt list --upgradable 2>/dev/null | grep -v "Listing..." | cut -d/ -f1)
+                # No se cuenta aquí lo pendiente: el detalle se extrae al final
+                # de la fase desde la salida real del gestor.
                 local -a APT_OPTS=(
                     -o Acquire::http::Timeout=30
                     -o Acquire::https::Timeout=30
@@ -1069,6 +1140,11 @@ stk_actualizar() {
                 if [ "$rc" -ne 0 ] && stk_dpkg_roto; then
                     echo "WARNING: dpkg tiene configuración pendiente; usa Menú Mantenimiento → Reparar." >> "$LOG_TEMP_ACT"
                 fi
+                PKGS_ACTUALIZADOS=()
+                if [ "$rc" -eq 0 ]; then
+                    stk_extraer_paquetes_log apt "$LOG_TEMP_ACT"
+                    PKGS_ACTUALIZADOS=("${STK_PKGS_ACT[@]}")
+                fi
                 ESTADO_ACT=$rc
                 ;;
             pacman)
@@ -1097,12 +1173,10 @@ stk_actualizar() {
                             printf 'WARNING: lock de pacman de esta ejecución retirado tras la cancelación.\n' >> "$LOG_TEMP_ACT"
                         fi
                     fi
+                    PKGS_ACTUALIZADOS=()
                     if [ "$rc" -eq 0 ]; then
-                        if grep -qiE "there is nothing to do|ya está actualizado|nada que hacer" "$LOG_TEMP_ACT"; then
-                            PKGS_ACTUALIZADOS=()
-                        else
-                            mapfile -t PKGS_ACTUALIZADOS < <(grep -E ' -> ' "$LOG_TEMP_ACT" | awk '{print $1}')
-                        fi
+                        stk_extraer_paquetes_log pacman "$LOG_TEMP_ACT"
+                        PKGS_ACTUALIZADOS=("${STK_PKGS_ACT[@]}")
                     fi
                 fi
                 ESTADO_ACT=$rc
@@ -1113,8 +1187,11 @@ stk_actualizar() {
                     "$AUTO_TIMEOUT_SINACTIVIDAD" dnf upgrade --refresh -y --color=never
                 rc=$?
                 ESTADO_ACT=$rc
-                [ "$rc" -eq 0 ] && \
-                    mapfile -t PKGS_ACTUALIZADOS < <(awk '/^Upgraded:/{f=1; next} /^$/{f=0} f{print $1}' "$LOG_TEMP_ACT")
+                PKGS_ACTUALIZADOS=()
+                if [ "$rc" -eq 0 ]; then
+                    stk_extraer_paquetes_log dnf "$LOG_TEMP_ACT"
+                    PKGS_ACTUALIZADOS=("${STK_PKGS_ACT[@]}")
+                fi
                 ;;
             zypper)
                 : > "$LOG_TEMP_ACT"
@@ -1128,6 +1205,11 @@ stk_actualizar() {
                     rc=$?
                     ESTADO_ACT=$rc
                 fi
+                PKGS_ACTUALIZADOS=()
+                if [ "$rc" -eq 0 ]; then
+                    stk_extraer_paquetes_log zypper "$LOG_TEMP_ACT"
+                    PKGS_ACTUALIZADOS=("${STK_PKGS_ACT[@]}")
+                fi
                 ;;
             apk)
                 : > "$LOG_TEMP_ACT"
@@ -1140,6 +1222,11 @@ stk_actualizar() {
                         "$AUTO_TIMEOUT_SINACTIVIDAD" apk upgrade
                     rc=$?
                     ESTADO_ACT=$rc
+                fi
+                PKGS_ACTUALIZADOS=()
+                if [ "$rc" -eq 0 ]; then
+                    stk_extraer_paquetes_log apk "$LOG_TEMP_ACT"
+                    PKGS_ACTUALIZADOS=("${STK_PKGS_ACT[@]}")
                 fi
                 ;;
             *)
@@ -1171,16 +1258,18 @@ stk_actualizar() {
         if [ "$mostrar_salida" = true ]; then
             "${TMO_EXTRA[@]}" flatpak update -y </dev/null 9>&- 2>&1 | tee "$LOG_FLATPAK"
         else
-            "${TMO_EXTRA[@]}" flatpak update -y </dev/null 9>&- 2>&1 > "$LOG_FLATPAK"
+            "${TMO_EXTRA[@]}" flatpak update -y </dev/null 9>&- > "$LOG_FLATPAK" 2>&1
         fi
         rc=${PIPESTATUS[0]}
         stk_latido_detener
         fin=$(date +%s)
         stk_fase_log "$PERFIL" "flatpak-update" "$inicio" "$fin" "$rc"
-        if grep -qi -E "nothing to do|nothing updated|nada que hacer" "$LOG_FLATPAK"; then
+        stk_extraer_paquetes_log flatpak "$LOG_FLATPAK"
+        FLATPAKS_ACT=("${STK_PKGS_ACT[@]}")
+        if grep -qi -E "nothing to do|nothing updated|nada que hacer" "$LOG_FLATPAK" \
+           || [ ${#FLATPAKS_ACT[@]} -eq 0 ]; then
             RES_FLATPAK="Flatpak: Sin cambios."
         else
-            mapfile -t FLATPAKS_ACT < <(grep -E "Updating|Installing|Actualizando" "$LOG_FLATPAK" | awk -F"'" '{print $2}')
             RES_FLATPAK="Flatpak: ${#FLATPAKS_ACT[@]} aplicación(es) actualizada(s)."
         fi
         stk_extraer_incidencias "$LOG_FLATPAK"
@@ -1206,7 +1295,7 @@ stk_actualizar() {
             if [ "$mostrar_salida" = true ]; then
                 "${TMO_EXTRA[@]}" snap refresh --list </dev/null 9>&- 2>&1 | tee "$LOG_SNAP_LIST"
             else
-                "${TMO_EXTRA[@]}" snap refresh --list </dev/null 9>&- 2>&1 > "$LOG_SNAP_LIST"
+                "${TMO_EXTRA[@]}" snap refresh --list </dev/null 9>&- > "$LOG_SNAP_LIST"
             fi
             rc=${PIPESTATUS[0]}
             stk_latido_detener
@@ -1228,16 +1317,22 @@ stk_actualizar() {
                 if [ "$mostrar_salida" = true ]; then
                     "${TMO_EXTRA[@]}" snap refresh </dev/null 9>&- 2>&1 | tee "$LOG_SNAP"
                 else
-                    "${TMO_EXTRA[@]}" snap refresh </dev/null 9>&- 2>&1 > "$LOG_SNAP"
+                    "${TMO_EXTRA[@]}" snap refresh </dev/null 9>&- > "$LOG_SNAP"
                 fi
                 rc=${PIPESTATUS[0]}
                 stk_latido_detener
                 fin=$(date +%s)
                 stk_fase_log "$PERFIL" "snap-refresh" "$inicio" "$fin" "$rc"
                 if [ "$rc" -eq 0 ]; then
-                    RES_SNAP="Snap: refresco ejecutado (detalle en bitácora)."
+                    mapfile -t SNAPS_ACT < <(awk 'NR > 1 && NF > 1 {print $1}' "$LOG_SNAP_LIST")
+                    if [ ${#SNAPS_ACT[@]} -gt 0 ]; then
+                        RES_SNAP="Snap: ${#SNAPS_ACT[@]} paquete(s) actualizado(s)."
+                    else
+                        RES_SNAP="Snap: refresco ejecutado (detalle en bitácora)."
+                    fi
                 else
                     RES_SNAP="Snap: error al refrescar (código $rc)."
+                    SNAPS_ACT=()
                 fi
                 stk_extraer_incidencias "$LOG_SNAP"
                 rm -f "$LOG_SNAP"
@@ -1276,12 +1371,8 @@ stk_actualizar() {
         RES_ACTUALIZACION="⏹ Actualización cancelada por el usuario."
         registrar_log "$LOG_WARN" "[AUTO] ACTUALIZACIÓN: $RES_ACTUALIZACION"
     elif [ "$ESTADO_ACT" -eq 124 ]; then
-        if [ "${ACT_MOTIVO:-}" = "maximo" ]; then
-            RES_ACTUALIZACION="⏱ Cancelada: se superó el tiempo máximo de la fase (${AUTO_TIMEOUT_MAXIMO:-0}s)."
-        else
-            RES_ACTUALIZACION="⏱ Cancelada por inactividad del gestor (${AUTO_TIMEOUT_SINACTIVIDAD:-600}s sin actividad)."
-        fi
-        registrar_log "$LOG_ERR" "[AUTO] ACTUALIZACIÓN: $RES_ACTUALIZACION (motivo: ${ACT_MOTIVO:-inactividad})"
+        RES_ACTUALIZACION="⏱ Cancelada por vigilancia: $(stk_motivo_cancelacion)."
+        registrar_log "$LOG_WARN" "[AUTO] ACTUALIZACIÓN: $RES_ACTUALIZACION (motivo: ${ACT_MOTIVO:-inactividad})"
     elif [ "${ACT_MOTIVO:-}" = "lock" ]; then
         RES_ACTUALIZACION="🔒 Gestor bloqueado por un lock huérfano. Usa UNLOCK4ME ('sudo stk.sh -U')."
         registrar_log "$LOG_ERR" "[AUTO] ACTUALIZACIÓN: $RES_ACTUALIZACION"
@@ -1292,6 +1383,23 @@ stk_actualizar() {
         RES_ACTUALIZACION="❌ Error en la actualización del gestor principal ($ETIQUETA_GESTOR)."
         registrar_log "$LOG_ERR" "[AUTO] ACTUALIZACIÓN: $RES_ACTUALIZACION (código $ESTADO_ACT)"
     fi
+
+    # Estado del desglose para el informe final: siempre hay un resultado real.
+    if [ "$ESTADO_ACT" -eq 0 ]; then
+        if [ "${IMMUTABLE:-false}" = true ]; then
+            ACT_DETALLE_ESTADO="sin_detalle"
+        elif [ ${#PKGS_ACTUALIZADOS[@]} -gt 0 ] || [ ${#FLATPAKS_ACT[@]} -gt 0 ] \
+             || [ ${#SNAPS_ACT[@]} -gt 0 ]; then
+            ACT_DETALLE_ESTADO="ok"
+        else
+            ACT_DETALLE_ESTADO="sin_cambios"
+        fi
+    elif [ "$ESTADO_ACT" -eq 124 ] || [ "$ESTADO_ACT" -eq 130 ]; then
+        ACT_DETALLE_ESTADO="cancelado"
+    else
+        ACT_DETALLE_ESTADO="no_ejecutado"
+    fi
+    registrar_log "$LOG_INFO" "[AUTO] DETALLE PAQUETES: estado=$ACT_DETALLE_ESTADO | sistema=${#PKGS_ACTUALIZADOS[@]} flatpak=${#FLATPAKS_ACT[@]} snap=${#SNAPS_ACT[@]}"
 
     ACT_LOG_DETALLE="${TMPDIR:-/tmp}/stk-actualizacion-detalle.log"
     cp -f "$LOG_TEMP_ACT" "$ACT_LOG_DETALLE" 2>/dev/null || ACT_LOG_DETALLE=""
