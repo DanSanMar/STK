@@ -235,11 +235,16 @@ stk_progreso_resumen_linea() {
     fi
 
     case "$linea" in
-        ':: Synchronizing package databases...') STK_RESUMEN='sincronizando bases de datos'; return 0 ;;
-        ':: Starting full system upgrade...')    STK_RESUMEN='iniciando actualización completa'; return 0 ;;
-        ':: Retrieving packages...')             STK_RESUMEN='descargando paquetes'; return 0 ;;
-        ':: Processing package changes...')      STK_RESUMEN='aplicando cambios'; return 0 ;;
-        ':: Running post-transaction hooks...')  STK_RESUMEN='ejecutando hooks posteriores'; return 0 ;;
+        ':: Synchronizing package databases...'|':: Sincronizando bases de datos...') \
+            STK_RESUMEN='sincronizando bases de datos'; return 0 ;;
+        ':: Starting full system upgrade...'|':: Iniciando actualización completa...') \
+            STK_RESUMEN='iniciando actualización completa'; return 0 ;;
+        ':: Retrieving packages...'|':: Descargando paquetes...') \
+            STK_RESUMEN='descargando paquetes'; return 0 ;;
+        ':: Processing package changes...'|':: Aplicando cambios...') \
+            STK_RESUMEN='aplicando cambios'; return 0 ;;
+        ':: Running post-transaction hooks...'|':: Ejecutando hooks posteriores...') \
+            STK_RESUMEN='ejecutando hooks posteriores'; return 0 ;;
         'resolving dependencies...')             STK_RESUMEN='resolviendo dependencias'; return 0 ;;
         'looking for conflicting packages...')   STK_RESUMEN='comprobando conflictos'; return 0 ;;
         'checking keyring...')                   STK_RESUMEN='comprobando llavero'; return 0 ;;
@@ -275,7 +280,7 @@ stk_progreso_resumen_linea() {
             fi
             ;;
         apt)
-            if [[ "$linea" =~ ^(Unpacking|Setting up|Removing|Purging|Preparing to unpack)[[:space:]]+([^[:space:]]+) ]]; then
+            if [[ "$linea" =~ ^(Unpacking|Setting up|Removing|Purging|Preparing to unpack|Desempaquetando|Configurando|Eliminando|Preparando para desempaquetar)[[:space:]]+([^[:space:]]+) ]]; then
                 STK_RESUMEN="${BASH_REMATCH[1]} ${BASH_REMATCH[2]}"
                 return 0
             fi
@@ -298,7 +303,7 @@ stk_progreso_resumen_linea() {
             fi
             ;;
         dnf)
-            if [[ "$linea" =~ ^[[:space:]]*(Upgrading|Installing|Removing|Reinstalling|Downgrading)[[:space:]]*:[[:space:]]*(.+)$ ]]; then
+            if [[ "$linea" =~ ^[[:space:]]*(Upgrading|Installing|Removing|Reinstalling|Downgrading|Actualizando|Instalando|Eliminando|Reinstalando|Rebajando)[[:space:]]*:[[:space:]]*(.+)$ ]]; then
                 STK_RESUMEN="${BASH_REMATCH[1]} ${BASH_REMATCH[2]}"
                 return 0
             fi
@@ -308,7 +313,7 @@ stk_progreso_resumen_linea() {
             fi
             ;;
         zypper|apk)
-            if [[ "$linea" =~ ^(Retrieving|Installing|Upgrading|Removing)[[:space:]]*:[[:space:]]*(.+)$ ]]; then
+            if [[ "$linea" =~ ^(Retrieving|Installing|Upgrading|Removing|Descargando|Instalando|Actualizando|Eliminando)[[:space:]]*:[[:space:]]*(.+)$ ]]; then
                 STK_RESUMEN="${BASH_REMATCH[1]} ${BASH_REMATCH[2]}"
                 return 0
             fi
@@ -978,7 +983,9 @@ stk_extraer_incidencias() {
 # ==============================================================================
 STK_PKGS_ACT=()
 stk_extraer_paquetes_log() {
-    local gestor="${1:-}" archivo="${2:-}" linea nombre
+    local gestor="${1:-}" archivo="${2:-}" linea nombre tok
+    local -a alternativas=() tokens=()
+    local i
     STK_PKGS_ACT=()
     [ -n "$archivo" ] && [ -r "$archivo" ] || return 0
 
@@ -987,34 +994,46 @@ stk_extraer_paquetes_log() {
         nombre=""
         case "$gestor" in
             apt)
-                if [[ "$linea" =~ ^[[:space:]]*Unpacking[[:space:]]+([^[:space:]]+) ]]; then
-                    nombre="${BASH_REMATCH[1]}"
+                if [[ "$linea" =~ ^[[:space:]]*(Unpacking|Desempaquetando)[[:space:]]+([^[:space:]]+) ]]; then
+                    nombre="${BASH_REMATCH[2]}"
+                elif [[ "$linea" =~ ^[[:space:]]*(Setting up|Configurando)[[:space:]]+([^[:space:]]+) ]]; then
+                    alternativas+=("${BASH_REMATCH[2]}")
                 fi
                 ;;
             pacman)
-                if [[ "$linea" =~ ^\([0-9]+/[0-9]+\)[[:space:]]+(upgrading|installing|reinstalling|downgrading)[[:space:]]+([^[:space:]]+) ]]; then
+                if [[ "$linea" =~ ^[[:space:]]*\([0-9]+/[0-9]+\)[[:space:]]+(upgrading|installing|reinstalling|downgrading|actualizando|instalando|reinstalando|rebajando)[[:space:]]+([^[:space:]]+) ]]; then
                     nombre="${BASH_REMATCH[2]}"
+                elif [[ "$linea" =~ ^[[:space:]]*Packages[[:space:]]*\([0-9]+\)[[:space:]]+(.+)$ ]]; then
+                    # Respaldo: "Packages (2) foo-1.0-1 -> foo-1.1-1 bar-2 -> bar-3".
+                    tokens=()
+                    read -r -a tokens <<< "${BASH_REMATCH[1]}"
+                    for ((i=0; i<${#tokens[@]}-1; i++)); do
+                        if [ "${tokens[$i]}" = '->' ]; then
+                            tok="${tokens[$((i+1))]}"
+                            alternativas+=("${tok%%-[0-9]*}")
+                        fi
+                    done
                 fi
                 ;;
             dnf)
-                if [[ "$linea" =~ ^[[:space:]]*(Upgrading|Installing|Reinstalling|Downgrading)[[:space:]]*:[[:space:]]*([^[:space:]]+) ]]; then
+                if [[ "$linea" =~ ^[[:space:]]*(Upgrading|Installing|Reinstalling|Downgrading|Actualizando|Instalando|Reinstalando|Rebajando)[[:space:]]*:[[:space:]]*([^[:space:]]+) ]]; then
                     nombre="${BASH_REMATCH[2]}"
                 fi
                 ;;
             zypper)
-                if [[ "$linea" =~ ^[[:space:]]*\([0-9]+/[0-9]+\)[[:space:]]+(Installing|Upgrading|Removing)[[:space:]]*:[[:space:]]*([^[:space:]]+) ]]; then
+                if [[ "$linea" =~ ^[[:space:]]*\([0-9]+/[0-9]+\)[[:space:]]+(Installing|Upgrading|Removing|Instalando|Actualizando|Eliminando)[[:space:]]*:[[:space:]]*([^[:space:]]+) ]]; then
                     nombre="${BASH_REMATCH[2]}"
                 fi
                 ;;
             apk)
-                if [[ "$linea" =~ ^[[:space:]]*(Upgrading|Installing)[[:space:]]+([^[:space:]]+) ]]; then
+                if [[ "$linea" =~ ^[[:space:]]*(Upgrading|Installing|Actualizando|Instalando)[[:space:]]+([^[:space:]]+) ]]; then
                     nombre="${BASH_REMATCH[2]}"
                     nombre="${nombre%(}"   # "bash (1.0 -> 1.1)" -> "bash"
                 fi
                 ;;
             flatpak)
-                if [[ "$linea" =~ ^(Updating|Installing)[[:space:]]+([^[:space:]]+) ]]; then
-                    nombre="${BASH_REMATCH[2]}"
+                if [[ "$linea" =~ ^[[:space:]]*(Updating|Installing|Actualizando|Instalando)([[:space:]]+[0-9]+/[0-9]+:?)?[[:space:]]+([^[:space:]]+) ]]; then
+                    nombre="${BASH_REMATCH[3]}"
                     nombre="${nombre%%/*}"   # ref: id/arch/rama -> id
                 fi
                 ;;
@@ -1029,6 +1048,14 @@ stk_extraer_paquetes_log() {
         visto[$nombre]=1
         STK_PKGS_ACT+=("$nombre")
     done < "$archivo"
+
+    # Respaldo: "Configurando …" o el resumen "foo-viejo -> foo-nuevo".
+    for nombre in "${alternativas[@]}"; do
+        [ -n "$nombre" ] || continue
+        [ -n "${visto[$nombre]:-}" ] && continue
+        visto[$nombre]=1
+        STK_PKGS_ACT+=("$nombre")
+    done
 }
 
 # Motivo de cancelación en una sola frase, compartida con el resumen final.
@@ -1038,6 +1065,14 @@ stk_motivo_cancelacion() {
         usuario) printf 'usuario' ;;
         *)       printf 'sin actividad (%ss)' "${AUTO_TIMEOUT_SINACTIVIDAD:-600}" ;;
     esac
+}
+
+# ¿Menciona la salida cambios aunque no hayamos podido extraer los nombres?
+# Evita afirmar "sin cambios" cuando el formato del gestor ha cambiado.
+stk_log_tiene_cambios() {
+    local archivo="${1:-}"
+    [ -r "$archivo" ] || return 1
+    grep -qiE '(unpacking|desempaquetando|upgrading|actualizando|updating|installing|instalando|setting up|configurando| -> )' "$archivo" 2>/dev/null
 }
 
 # ==============================================================================
@@ -1391,6 +1426,8 @@ stk_actualizar() {
         elif [ ${#PKGS_ACTUALIZADOS[@]} -gt 0 ] || [ ${#FLATPAKS_ACT[@]} -gt 0 ] \
              || [ ${#SNAPS_ACT[@]} -gt 0 ]; then
             ACT_DETALLE_ESTADO="ok"
+        elif stk_log_tiene_cambios "$LOG_TEMP_ACT"; then
+            ACT_DETALLE_ESTADO="no_detectado"
         else
             ACT_DETALLE_ESTADO="sin_cambios"
         fi

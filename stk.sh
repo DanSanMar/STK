@@ -1364,6 +1364,9 @@ modo_auto() {
         sin_cambios)
             echo -e "   ${VERDE}• Sin cambios:${RESET} no había actualizaciones pendientes."
             ;;
+        no_detectado)
+            echo -e "   ${AMARILLO}• No identificado:${RESET} la salida del gestor menciona cambios, pero no se pudieron extraer los nombres; revisa el detalle completo."
+            ;;
         cancelado)
             echo -e "   ${AMARILLO}• No disponible:${RESET} la actualización se canceló${motivo_cancelacion:+ ($motivo_cancelacion)}."
             ;;

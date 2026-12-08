@@ -4,7 +4,7 @@
 <img width="500" height="300" alt="STK Banner" src="https://github.com/DanSanMar/STK/blob/main/img/1.png" />
 
 <!-- ETIQUETAS ESENCIALES -->
-![Version](https://img.shields.io/badge/versión-7.1.28-blue?style=flat-square&logo=github)
+![Version](https://img.shields.io/badge/versión-7.1.29-blue?style=flat-square&logo=github)
 ![Estado](https://img.shields.io/badge/estado-En%20Desarrollo-yellow?style=flat-square&logo=github)
 ![Linux](https://img.shields.io/badge/plataforma-Linux-success?style=flat-square&logo=linux)
 ![Bash](https://img.shields.io/badge/bash-4.0+-brightgreen?style=flat-square&logo=gnu-bash)
@@ -13,7 +13,7 @@
 ![GitHub stars](https://img.shields.io/github/stars/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 ![GitHub last commit](https://img.shields.io/github/last-commit/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 
-# 🛠️ STK - System Tool Kit (v7.1.28)
+# 🛠️ STK - System Tool Kit (v7.1.29)
 
 </div>
 
@@ -202,7 +202,12 @@ Si ya has clonado STK, ejecuta `sudo ./stk.sh` y elige `s` cuando falten herrami
 
 ## 📝 Registro de Cambios
 
-### 📝 v7.1.28 (Actual)
+### 📝 v7.1.29 (Actual)
+* **Detalle de paquetes en Arch/pacman:** El extractor reconoce ahora la salida localizada (`(1/2) actualizando firefox`) y la inglesa, y usa como respaldo la línea `Packages (n) paquete-viejo -> paquete-nuevo`. Corrige el resumen que mostraba `0 actualizados` cuando el detalle sí tenía actualizaciones.
+* **Sin falsos «sin cambios»:** Si la salida del gestor menciona cambios pero no se pueden extraer los nombres, el bloque indica «No identificado» y remite al detalle completo, en vez de afirmar que no había actualizaciones.
+* **Latido en vivo localizado:** Los mensajes de fase y las líneas de paquetes se resumen también en español (`Sincronizando bases de datos…`, `Desempaquetando …`, `Actualizando …`).
+
+### 📝 v7.1.28
 * **Sin avisos engañosos en modo auto:** La línea «se cancela tras 600 s sin actividad o 7200 s en total» ya no se muestra antes de cada fase. Los umbrales se registran en la bitácora y solo se avisa en pantalla si la fase se cancela realmente, indicando el motivo (inactividad, tiempo máximo o usuario). El resumen termina con un **estado final inequívoco**: completado, completado con avisos, cancelado o error, con su código.
 * **Un solo comando en pantalla:** Cada fase muestra únicamente `$ comando real`, sin la etiqueta repetida ni la línea del `timeout`. El comando exacto (con envoltorio y opciones) y el límite siguen en el log de detalle y en la bitácora.
 * **Detalle de paquetes con resultado real:** El bloque «Detalle de Paquetes Actualizados» aparece siempre. Se extrae de la salida real de cada gestor (APT, pacman, DNF, zypper, APK, Flatpak y Snap), se deduplica y distingue entre *sin cambios*, *cancelado*, *no ejecutado* y *sin detalle aplicable*. APT ya no cuenta los paquetes pendientes previos como si estuvieran instalados.

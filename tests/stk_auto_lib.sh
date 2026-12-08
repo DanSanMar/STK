@@ -40,6 +40,12 @@ check "total de paquetes" \
 check "sincronizacion" \
     "$(resumen pacman ':: Synchronizing package databases...')" \
     'sincronizando bases de datos'
+check "sincronizacion en español" \
+    "$(resumen pacman ':: Sincronizando bases de datos...')" \
+    'sincronizando bases de datos'
+check "contador en español" \
+    "$(resumen pacman '(1/2) actualizando firefox')" \
+    '(1/2) actualizando firefox'
 check "hooks posteriores" \
     "$(resumen pacman ':: Running post-transaction hooks...')" \
     'ejecutando hooks posteriores'
@@ -54,6 +60,9 @@ printf '=== resumen de progreso (apt/dnf/zypper) ===\n'
 check "unpacking apt" \
     "$(resumen apt 'Unpacking firefox (120.0-1)')" \
     'Unpacking firefox'
+check "desempaquetando apt" \
+    "$(resumen apt 'Desempaquetando firefox (120.0-1) sobre (119.0-1) ...')" \
+    'Desempaquetando firefox'
 check "setting up apt" \
     "$(resumen apt 'Setting up firefox (120.0-1)')" \
     'Setting up firefox'
@@ -258,6 +267,41 @@ check "flatpak: id sin rama" "${STK_PKGS_ACT[*]}" "org.mozilla.firefox org.gnome
 : > "$TMP_TEST/vacio.log"
 stk_extraer_paquetes_log apt "$TMP_TEST/vacio.log"
 check "sin cambios: array vacío" "${#STK_PKGS_ACT[@]}" "0"
+
+printf '=== salida localizada y respaldos ===\n'
+cat > "$TMP_TEST/pacman_es.log" <<'EOF'
+:: Sincronizando bases de datos...
+Packages (2) firefox-119.0-1 -> firefox-120.0-1  linux-6.6 -> linux-6.7
+(1/2) actualizando firefox
+(2/2) actualizando linux
+EOF
+stk_extraer_paquetes_log pacman "$TMP_TEST/pacman_es.log"
+check "pacman en español" "${STK_PKGS_ACT[*]}" "firefox linux"
+
+cat > "$TMP_TEST/pacman_pares.log" <<'EOF'
+Packages (2) firefox-119.0-1 -> firefox-120.0-1  nano-7.2 -> nano-7.3
+EOF
+stk_extraer_paquetes_log pacman "$TMP_TEST/pacman_pares.log"
+check "pacman: respaldo Packages ->" "${STK_PKGS_ACT[*]}" "firefox nano"
+
+cat > "$TMP_TEST/apt_es.log" <<'EOF'
+Desempaquetando firefox (120.0-1) sobre (119.0-1) ...
+Configurando firefox (120.0-1) ...
+EOF
+stk_extraer_paquetes_log apt "$TMP_TEST/apt_es.log"
+check "apt en español" "${STK_PKGS_ACT[*]}" "firefox"
+
+cat > "$TMP_TEST/flatpak_es.log" <<'EOF'
+Actualizando 1/2: org.mozilla.firefox/x86_64/stable to 120.0
+Instalando org.gnome.gedit/x86_64/stable
+EOF
+stk_extraer_paquetes_log flatpak "$TMP_TEST/flatpak_es.log"
+check "flatpak con contador" "${STK_PKGS_ACT[*]}" "org.mozilla.firefox org.gnome.gedit"
+
+stk_log_tiene_cambios "$TMP_TEST/pacman_es.log" && v=si || v=no
+check "detecta cambios mencionados en el log" "$v" "si"
+stk_log_tiene_cambios "$TMP_TEST/vacio.log" && v=si || v=no
+check "log vacío sin cambios" "$v" "no"
 
 echo ""
 if [ "$falla" -eq 0 ]; then
