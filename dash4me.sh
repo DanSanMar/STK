@@ -161,12 +161,76 @@ obtener_temp_cpu() {
 }
 
 # --- FUNCIÓN MULTI-VENDOR DE GPU ---
+obtener_fan_sistema() {
+    # Fallback: busca un ventilador de sistema en hwmon (útil para iGPU sin fan propio).
+    # Devuelve "pct|rpm" o cadena vacía si no hay lectura fiable.
+    local h name fan_input fan_max pwm pwm_max pct rpm
+
+    for h in /sys/class/hwmon/hwmon*; do
+        [ -d "$h" ] || continue
+        name=$(cat "$h/name" 2>/dev/null)
+
+        # Preferir lecturas RPM reales (p. ej. dell_smm, thinkpad, nct*, etc.)
+        if [ -f "$h/fan1_input" ]; then
+            fan_input=$(cat "$h/fan1_input" 2>/dev/null | tr -dc '0-9')
+            if [ -n "$fan_input" ]; then
+                rpm="$fan_input"
+                if [ -f "$h/fan1_max" ]; then
+                    fan_max=$(cat "$h/fan1_max" 2>/dev/null | tr -dc '0-9')
+                    if [ -n "$fan_max" ] && [ "$fan_max" -gt 0 ]; then
+                        pct=$(( fan_input * 100 / fan_max ))
+                        [ "$pct" -gt 100 ] && pct=100
+                        echo "${pct}|${rpm}"
+                        return
+                    fi
+                fi
+                # Sin max RPM: derivar porcentaje desde pwm si existe
+                if [ -f "$h/pwm1" ]; then
+                    pwm=$(cat "$h/pwm1" 2>/dev/null | tr -dc '0-9')
+                    pwm_max=$(cat "$h/pwm1_max" 2>/dev/null | tr -dc '0-9')
+                    [ -z "$pwm_max" ] && pwm_max=255
+                    if [ -n "$pwm" ] && [ "$pwm_max" -gt 0 ]; then
+                        pct=$(( pwm * 100 / pwm_max ))
+                        [ "$pct" -gt 100 ] && pct=100
+                        echo "${pct}|${rpm}"
+                        return
+                    fi
+                fi
+                # RPM disponible pero sin forma de %: devolver solo RPM
+                echo "|${rpm}"
+                return
+            fi
+        fi
+
+        # Sin fan*_input: usar pwm como último recurso
+        if [ -f "$h/pwm1" ]; then
+            pwm=$(cat "$h/pwm1" 2>/dev/null | tr -dc '0-9')
+            pwm_max=$(cat "$h/pwm1_max" 2>/dev/null | tr -dc '0-9')
+            [ -z "$pwm_max" ] && pwm_max=255
+            if [ -n "$pwm" ] && [ "$pwm_max" -gt 0 ]; then
+                # Evitar falsos positivos de controladores sin ventilador real
+                case "$name" in
+                    amdgpu|nouveau|i915|radeon) continue ;;
+                esac
+                pct=$(( pwm * 100 / pwm_max ))
+                [ "$pct" -gt 100 ] && pct=100
+                echo "${pct}|"
+                return
+            fi
+        fi
+    done
+
+    echo ""
+}
+
 obtener_datos_gpu() {
     # Inicialización de variables
     GPU_TYPE="NONE"
     GPU_MODEL="No detectada"
     GPU_TEMP=0
-    GPU_FAN=0
+    GPU_FAN=""
+    GPU_FAN_SRC=""      # gpu | sistema
+    GPU_FAN_RPM=""
     GPU_MEM_USED_MB=0
     GPU_MEM_TOTAL_MB=0
     GPU_UTIL=0
@@ -176,18 +240,24 @@ obtener_datos_gpu() {
     if command -v nvidia-smi &>/dev/null; then
         local n_out
         n_out=$(nvidia-smi --query-gpu=name,uuid,temperature.gpu,fan.speed,memory.used,memory.total,utilization.gpu --format=csv,noheader,nounits 2>/dev/null | head -n 1)
-        
+
         # Verificamos que la salida exista y QUE NO SEA UN MENSAJE DE ERROR (evitando el apóstrofe de "couldn't")
         if [ -n "$n_out" ] && echo "$n_out" | grep -qv "failed"; then
             IFS=',' read -r g_model g_uuid g_temp g_fan g_used g_tot g_util <<< "$n_out"
             GPU_TYPE="NVIDIA"
             GPU_MODEL=$(printf '%s' "$g_model" | xargs)
             GPU_TEMP=$(printf '%s' "$g_temp" | tr -dc '0-9')
-            GPU_FAN=$(printf '%s' "$g_fan" | tr -dc '0-9')
             GPU_MEM_USED_MB=$(printf '%s' "$g_used" | tr -dc '0-9')
             GPU_MEM_TOTAL_MB=$(printf '%s' "$g_tot" | tr -dc '0-9')
             GPU_UTIL=$(printf '%s' "$g_util" | tr -dc '0-9')
-            
+
+            local fan_clean
+            fan_clean=$(printf '%s' "$g_fan" | tr -dc '0-9')
+            if [ -n "$fan_clean" ]; then
+                GPU_FAN="$fan_clean"
+                GPU_FAN_SRC="gpu"
+            fi
+
             g_uuid=$(printf '%s' "$g_uuid" | xargs)
             if [ -n "$g_uuid" ] && [ "$g_uuid" != "N/A" ]; then
                 GPU_EXTRA_INFO=" (UUID: ${g_uuid:0:12}...)"
@@ -202,7 +272,7 @@ obtener_datos_gpu() {
             local vendor=$(cat "$card/device/vendor" 2>/dev/null)
             if [ "$vendor" = "0x1002" ]; then # Vendor ID de AMD
                 GPU_TYPE="AMD"
-                
+
                 # Nombre del modelo vía lspci
                 if command -v lspci &>/dev/null; then
                     GPU_MODEL=$(lspci -d 1002: 2>/dev/null | head -n1 | sed -E 's/.*VGA compatible controller: AMD\/ATI //; s/.*Display controller: AMD\/ATI //' | cut -d'(' -f1 | xargs)
@@ -228,15 +298,37 @@ obtener_datos_gpu() {
                     if [ -n "$hwmon_dir" ]; then
                         if [ -f "$hwmon_dir/temp1_input" ]; then
                             local raw_t=$(cat "$hwmon_dir/temp1_input" 2>/dev/null)
-                            GPU_TEMP=$(( raw_t / 1000 ))
+                            if [ -n "$raw_t" ]; then
+                                GPU_TEMP=$(( raw_t / 1000 ))
+                            fi
                         fi
                         if [ -f "$hwmon_dir/pwm1" ] && [ -f "$hwmon_dir/pwm1_max" ]; then
                             local pwm=$(cat "$hwmon_dir/pwm1" 2>/dev/null)
                             local pwm_max=$(cat "$hwmon_dir/pwm1_max" 2>/dev/null)
-                            if [ "${pwm_max:-0}" -gt 0 ]; then
+                            if [ "${pwm_max:-0}" -gt 0 ] && [ -n "$pwm" ]; then
                                 GPU_FAN=$(( pwm * 100 / pwm_max ))
+                                GPU_FAN_SRC="gpu"
+                            fi
+                        elif [ -f "$hwmon_dir/fan1_input" ]; then
+                            local fan_in=$(cat "$hwmon_dir/fan1_input" 2>/dev/null | tr -dc '0-9')
+                            local fan_max=$(cat "$hwmon_dir/fan1_max" 2>/dev/null | tr -dc '0-9')
+                            if [ -n "$fan_in" ] && [ -n "$fan_max" ] && [ "$fan_max" -gt 0 ]; then
+                                GPU_FAN=$(( fan_in * 100 / fan_max ))
+                                GPU_FAN_SRC="gpu"
+                                GPU_FAN_RPM="$fan_in"
                             fi
                         fi
+                    fi
+                fi
+
+                # iGPU/APU sin fan dedicado: fallback a ventilador del sistema
+                if [ -z "$GPU_FAN" ]; then
+                    local sys_fan
+                    sys_fan=$(obtener_fan_sistema)
+                    if [ -n "$sys_fan" ]; then
+                        GPU_FAN="${sys_fan%%|*}"
+                        GPU_FAN_RPM="${sys_fan#*|}"
+                        GPU_FAN_SRC="sistema"
                     fi
                 fi
                 return
@@ -255,11 +347,50 @@ obtener_datos_gpu() {
                 fi
                 [ -z "$GPU_MODEL" ] && GPU_MODEL="Intel HD/Iris/Arc Graphics"
 
+                # Utilización: act/max freq como aproximación (iGPU sin busy_percent nativo)
                 if [ -f "$card/gt/gt0/rps_act_freq_mhz" ] && [ -f "$card/gt/gt0/rps_max_freq_mhz" ]; then
                     local act=$(cat "$card/gt/gt0/rps_act_freq_mhz" 2>/dev/null)
                     local max=$(cat "$card/gt/gt0/rps_max_freq_mhz" 2>/dev/null)
                     if [ "${max:-0}" -gt 0 ]; then
                         GPU_UTIL=$(( act * 100 / max ))
+                    fi
+                elif [ -f "$card/gt_act_freq_mhz" ] && [ -f "$card/gt_max_freq_mhz" ]; then
+                    local act=$(cat "$card/gt_act_freq_mhz" 2>/dev/null)
+                    local max=$(cat "$card/gt_max_freq_mhz" 2>/dev/null)
+                    if [ "${max:-0}" -gt 0 ]; then
+                        GPU_UTIL=$(( act * 100 / max ))
+                    fi
+                fi
+
+                # Temperatura/Fan vía hwmon del propio dispositivo (si el kernel lo expone)
+                if [ -d "$card/device/hwmon" ]; then
+                    local hwmon_dir=$(ls -d "$card/device/hwmon/hwmon"* 2>/dev/null | head -n 1)
+                    if [ -n "$hwmon_dir" ]; then
+                        if [ -f "$hwmon_dir/temp1_input" ]; then
+                            local raw_t=$(cat "$hwmon_dir/temp1_input" 2>/dev/null)
+                            if [ -n "$raw_t" ]; then
+                                GPU_TEMP=$(( raw_t / 1000 ))
+                            fi
+                        fi
+                        if [ -f "$hwmon_dir/pwm1" ] && [ -f "$hwmon_dir/pwm1_max" ]; then
+                            local pwm=$(cat "$hwmon_dir/pwm1" 2>/dev/null)
+                            local pwm_max=$(cat "$hwmon_dir/pwm1_max" 2>/dev/null)
+                            if [ "${pwm_max:-0}" -gt 0 ] && [ -n "$pwm" ]; then
+                                GPU_FAN=$(( pwm * 100 / pwm_max ))
+                                GPU_FAN_SRC="gpu"
+                            fi
+                        fi
+                    fi
+                fi
+
+                # iGPU Intel: no tiene ventilador dedicado; usar ventilador del sistema como referencia
+                if [ -z "$GPU_FAN" ]; then
+                    local sys_fan
+                    sys_fan=$(obtener_fan_sistema)
+                    if [ -n "$sys_fan" ]; then
+                        GPU_FAN="${sys_fan%%|*}"
+                        GPU_FAN_RPM="${sys_fan#*|}"
+                        GPU_FAN_SRC="sistema"
                     fi
                 fi
                 return
@@ -401,15 +532,33 @@ obtener_info_gpu() {
     local gm="$GPU_MODEL" max_gm=$((cols - 13))
     [ "$max_gm" -gt 4 ] && [ ${#gm} -gt "$max_gm" ] && gm="${gm:0:$((max_gm-1))}…"
 
+    local fan_txt fan_label
+    fan_label="FAN"
+    if [ "${GPU_FAN_SRC}" = "sistema" ]; then
+        fan_label="FAN (sist.)"
+    fi
+    if [[ "${GPU_FAN}" =~ ^[0-9]+$ ]]; then
+        fan_txt="${GPU_FAN}%"
+    elif [ -n "${GPU_FAN_RPM:-}" ]; then
+        fan_txt="${GPU_FAN_RPM} RPM"
+    else
+        fan_txt="N/A"
+    fi
+
+    local gpu_nota=""
+    if [ "$GPU_TYPE" = "INTEL" ] && [ "${GPU_FAN_SRC}" = "sistema" ]; then
+        gpu_nota=" ${AZUL_GRISACEO}(fan cpu)${RESET}"
+    fi
+
     echo -e "\e[K${AZUL_CLARO}- 🎮 DETALLES DE GPU (${GPU_TYPE})${GPU_EXTRA_INFO}:${RESET}"
     echo -e "\e[K   ${NEGRITA}${BLANCO}Modelo:${RESET} ${VERDE_GPU}${gm}${RESET}"
 
     if [[ "$GPU_MEM_TOTAL_MB" =~ ^[0-9]+$ ]] && [ "$GPU_MEM_TOTAL_MB" -gt 0 ]; then
         local mem_g_used=$(awk "BEGIN {printf \"%.2f\", $GPU_MEM_USED_MB/1024}")
         local mem_g_total=$(awk "BEGIN {printf \"%.2f\", $GPU_MEM_TOTAL_MB/1024}")
-        echo -e "\e[K   ${NEGRITA}${BLANCO}VRAM Memoria:${RESET} ${VERDE_GPU}${mem_g_used} GB${RESET} / ${CIAN_GPU}${mem_g_total} GB${RESET} | ${AZUL_GRISACEO}FAN: ${CIAN_GPU}${GPU_FAN}%${RESET} | ${AZUL_GRISACEO}Carga Core/NPU: ${CIAN_GPU}${GPU_UTIL}%${RESET}"
+        echo -e "\e[K   ${NEGRITA}${BLANCO}VRAM Memoria:${RESET} ${VERDE_GPU}${mem_g_used} GB${RESET} / ${CIAN_GPU}${mem_g_total} GB${RESET} | ${AZUL_GRISACEO}${fan_label}: ${CIAN_GPU}${fan_txt}${RESET} | ${AZUL_GRISACEO}Carga: ${GPU_UTIL}%${RESET}"
     else
-        echo -e "\e[K   ${NEGRITA}${BLANCO}Estado:${RESET} ${CIAN_GPU}Sin lectura VRAM / Memoria Compartida${RESET} | ${AZUL_GRISACEO}FAN: ${GPU_FAN}%${RESET} | ${AZUL_GRISACEO}Carga: ${GPU_UTIL}%${RESET}"
+        echo -e "\e[K   ${NEGRITA}${BLANCO}Estado:${RESET} ${CIAN_GPU}VRAM compartida${RESET} | ${AZUL_GRISACEO}${fan_label}: ${CIAN_GPU}${fan_txt}${RESET} | ${AZUL_GRISACEO}Carga: ${GPU_UTIL}%${RESET}${gpu_nota}"
     fi
 }
 
