@@ -396,9 +396,18 @@ gestionar_estado_ufw() {
                 pintar "$ROJO_BRILLANTE" "⚠️ UFW ha sido desactivado."
             else
                 systemctl enable ufw &>/dev/null
-                ufw --force enable
-                registrar_log "$LOG_INFO" "Cortafuegos UFW activado."
-                pintar "$VERDE_BRILLANTE" "✔ UFW ha sido activado correctamente."
+                if ufw --force enable; then
+                    registrar_log "$LOG_INFO" "Cortafuegos UFW activado."
+                    pintar "$VERDE_BRILLANTE" "✔ UFW ha sido activado correctamente."
+                else
+                    local rc=$?
+                    registrar_log "$LOG_ERR" "Fallo al activar UFW (código $rc)."
+                    pintar "$ROJO_BRILLANTE" "❌ No se pudo activar UFW (código $rc)."
+                    if [ "$IMMUTABLE" = true ]; then
+                        echo -e "${AMARILLO}💡 En sistemas inmutables (rpm-ostree), ufw no puede escribir en /var/lib/ufw.${RESET}"
+                        echo -e "${AMARILLO}   Usa firewalld o ejecuta STK dentro de un Toolbox/Distrobox.${RESET}"
+                    fi
+                fi
             fi
             read -p "Presione Enter para continuar..."
             ;;
