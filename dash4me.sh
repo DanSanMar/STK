@@ -545,20 +545,20 @@ obtener_info_gpu() {
         fan_txt="N/A"
     fi
 
-    local gpu_nota=""
-    if [ "$GPU_TYPE" = "INTEL" ] && [ "${GPU_FAN_SRC}" = "sistema" ]; then
-        gpu_nota=" ${AZUL_GRISACEO}(fan cpu)${RESET}"
-    fi
-
     echo -e "\e[K${AZUL_CLARO}- 🎮 DETALLES DE GPU (${GPU_TYPE})${GPU_EXTRA_INFO}:${RESET}"
     echo -e "\e[K   ${NEGRITA}${BLANCO}Modelo:${RESET} ${VERDE_GPU}${gm}${RESET}"
+
+    local carga_label="Carga"
+    if [ "$GPU_TYPE" = "INTEL" ]; then
+        carga_label="Carga(freq)"   # iGPU Intel: ratio act/max freq (no busy% nativo por sysfs)
+    fi
 
     if [[ "$GPU_MEM_TOTAL_MB" =~ ^[0-9]+$ ]] && [ "$GPU_MEM_TOTAL_MB" -gt 0 ]; then
         local mem_g_used=$(awk "BEGIN {printf \"%.2f\", $GPU_MEM_USED_MB/1024}")
         local mem_g_total=$(awk "BEGIN {printf \"%.2f\", $GPU_MEM_TOTAL_MB/1024}")
-        echo -e "\e[K   ${NEGRITA}${BLANCO}VRAM Memoria:${RESET} ${VERDE_GPU}${mem_g_used} GB${RESET} / ${CIAN_GPU}${mem_g_total} GB${RESET} | ${AZUL_GRISACEO}${fan_label}: ${CIAN_GPU}${fan_txt}${RESET} | ${AZUL_GRISACEO}Carga: ${GPU_UTIL}%${RESET}"
+        echo -e "\e[K   ${NEGRITA}${BLANCO}VRAM:${RESET} ${VERDE_GPU}${mem_g_used}/${mem_g_total} GB${RESET} | ${AZUL_GRISACEO}${fan_label}: ${CIAN_GPU}${fan_txt}${RESET} | ${AZUL_GRISACEO}${carga_label}: ${CIAN_GPU}${GPU_UTIL}%${RESET}"
     else
-        echo -e "\e[K   ${NEGRITA}${BLANCO}Estado:${RESET} ${CIAN_GPU}VRAM compartida${RESET} | ${AZUL_GRISACEO}${fan_label}: ${CIAN_GPU}${fan_txt}${RESET} | ${AZUL_GRISACEO}Carga: ${GPU_UTIL}%${RESET}${gpu_nota}"
+        echo -e "\e[K   ${NEGRITA}${BLANCO}Estado:${RESET} ${CIAN_GPU}VRAM compartida${RESET} | ${AZUL_GRISACEO}${fan_label}: ${CIAN_GPU}${fan_txt}${RESET} | ${AZUL_GRISACEO}${carga_label}: ${CIAN_GPU}${GPU_UTIL}%${RESET}"
     fi
 }
 
@@ -634,7 +634,10 @@ obtener_info_seguridad() {
 
         rev_details=$(echo "$raw_shells" | awk '{
             proc="desconocido";
-            if (match($0, /users:\(\("([^"]+)"/, m)) proc=m[1];
+            if (match($0, /users:\(\("/)) {
+                tmp = substr($0, RSTART+9);
+                if (match(tmp, /"/)) proc = substr(tmp, 1, RSTART-1);
+            }
             local_addr=$5;
             remote_addr=$6;
             print proc " (" local_addr " -> " remote_addr ")"
@@ -643,10 +646,13 @@ obtener_info_seguridad() {
 
     local listen_info
     listen_info=$(ss -tulnp 2>/dev/null | awk 'NR>1 {
-        split($5, a, ":"); 
-        port=a[length(a)]; 
-        proc="desconocido"; 
-        if (match($0, /users:\(\("([^"]+)"/, m)) proc=m[1]; 
+        split($5, a, ":");
+        port=a[length(a)];
+        proc="desconocido";
+        if (match($0, /users:\(\("/)) {
+            tmp = substr($0, RSTART+9);
+            if (match(tmp, /"/)) proc = substr(tmp, 1, RSTART-1);
+        }
         if (port ~ /^[0-9]+$/) print port " (" proc ")"
     }' | sort -nu -k1,1 | head -n 6 | tr '\n' ' ' | sed 's/ $//')
     
