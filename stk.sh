@@ -1145,7 +1145,7 @@ modo_auto() {
     SVC_FAILED_ARR=()
     PRE_AVISOS=()
     local SCORE_SEGURIDAD=0
-    local PRE_RED="ok" PRE_ESPACIO_MB=0 PRE_ESPACIO_OK=true PRE_GESTOR_LIBRE=true PRE_GESTOR_ESTADO="libre" PRE_BATERIA="N/D"
+    local PRE_RED="ok" PRE_ESPACIO_MB=0 PRE_ESPACIO_RUTA="/" PRE_ESPACIO_OK=true PRE_GESTOR_LIBRE=true PRE_GESTOR_ESTADO="libre" PRE_BATERIA="N/D"
     local SNAPSHOT_METODO="ninguno"
     local REBOOT_REQUIRED=false REBOOT_PKGS="" KERNEL_PENDIENTE=false NEEDRESTART=""
     local ETIQUETA_GESTOR="$Package"
@@ -1336,7 +1336,7 @@ modo_auto() {
         echo -e "${AMARILLO}➤ Fases de actualización:${RESET} ${BLANCO}${FASES_TXT}${RESET}"
         registrar_log "$LOG_INFO" "[AUTO] Fases: $FASES_TXT"
     fi
-    echo -e "${AMARILLO}➤ Preflight:${RESET}           ${BLANCO}Red: $PRE_RED · Espacio: ${PRE_ESPACIO_MB} MB · Batería: $PRE_BATERIA${RESET}"
+    echo -e "${AMARILLO}➤ Preflight:${RESET}           ${BLANCO}Red: $PRE_RED · Espacio: ${PRE_ESPACIO_MB} MB (${PRE_ESPACIO_RUTA}) · Batería: $PRE_BATERIA${RESET}"
     if [ ${#PRE_AVISOS[@]} -gt 0 ]; then
         local av
         for av in "${PRE_AVISOS[@]}"; do echo -e "   ${AMARILLO}⚠ $av${RESET}"; done
@@ -1412,7 +1412,7 @@ modo_auto() {
     # Bitácora: el detalle de cada módulo ya lo registró la biblioteca compartida.
     registrar_log "$LOG_INFO" "=== RESUMEN MODO AUTO (Duración: ${DURACION}s) ==="
     registrar_log "$LOG_INFO" "RESULTADO: $resultado (código $rc) | pasos: ${PASOS_EJECUTADOS[*]}"
-    registrar_log "$LOG_INFO" "PREFLIGHT: red=$PRE_RED espacio=${PRE_ESPACIO_MB}MB batería=$PRE_BATERIA"
+    registrar_log "$LOG_INFO" "PREFLIGHT: red=$PRE_RED espacio=${PRE_ESPACIO_MB}MB (${PRE_ESPACIO_RUTA}) batería=$PRE_BATERIA"
     registrar_log "$LOG_INFO" "LIMPIEZA: $RES_LIMPIEZA"
     registrar_log "$LOG_INFO" "=== FIN DE MODO AUTO ==="
 
@@ -3418,7 +3418,7 @@ fi
 # Datos de sistema (HOST/SO/KERNEL) los define stk_ui_lib.sh; se reutilizan aquí.
 
 # --- CONFIGURACIÓN DEL MODO AUTOMÁTICO ---
-AUTO_MIN_ESPACIO_MB=1024          # Espacio libre mínimo en / para actualizar
+AUTO_MIN_ESPACIO_MB=1024          # Espacio libre mínimo para actualizar (/ o /var y /boot en sistemas inmutables)
 AUTO_TIMEOUT_ACTUALIZACION=3600   # legado: se mantienen por compatibilidad
 AUTO_TIMEOUT_LIMPIEZA=600         # 10 min por comando de limpieza
 AUTO_LIMPIEZA_LOG_DIAS=7          # Retención de logs del journal (limpieza segura)

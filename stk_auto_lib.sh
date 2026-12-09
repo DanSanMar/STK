@@ -833,11 +833,30 @@ stk_preflight() {
         PRE_AVISOS+=("Sin conexión a Internet: se omite la actualización")
     fi
 
-    PRE_ESPACIO_MB=$(df -Pm / 2>/dev/null | awk 'NR==2 {print $4}')
-    [[ "$PRE_ESPACIO_MB" =~ ^[0-9]+$ ]] || PRE_ESPACIO_MB=0
+    PRE_ESPACIO_RUTA="/"
+    if [ "${IMMUTABLE:-false}" = true ]; then
+        local libre_mb ruta
+        PRE_ESPACIO_RUTA=""
+        for ruta in /var /boot; do
+            [ -d "$ruta" ] || continue
+            libre_mb=$(df -Pm "$ruta" 2>/dev/null | awk 'NR==2 {print $4}')
+            [[ "$libre_mb" =~ ^[0-9]+$ ]] || continue
+            if [ -z "$PRE_ESPACIO_RUTA" ] || [ "$libre_mb" -lt "$PRE_ESPACIO_MB" ]; then
+                PRE_ESPACIO_MB=$libre_mb
+                PRE_ESPACIO_RUTA=$ruta
+            fi
+        done
+        if [ -z "$PRE_ESPACIO_RUTA" ]; then
+            PRE_ESPACIO_MB=0
+            PRE_ESPACIO_RUTA="/var"
+        fi
+    else
+        PRE_ESPACIO_MB=$(df -Pm / 2>/dev/null | awk 'NR==2 {print $4}')
+        [[ "$PRE_ESPACIO_MB" =~ ^[0-9]+$ ]] || PRE_ESPACIO_MB=0
+    fi
     if [ "$PRE_ESPACIO_MB" -lt "$AUTO_MIN_ESPACIO_MB" ]; then
         PRE_ESPACIO_OK=false
-        PRE_AVISOS+=("Espacio libre bajo (${PRE_ESPACIO_MB} MB < ${AUTO_MIN_ESPACIO_MB} MB): se omite la actualización")
+        PRE_AVISOS+=("Espacio libre bajo en ${PRE_ESPACIO_RUTA} (${PRE_ESPACIO_MB} MB < ${AUTO_MIN_ESPACIO_MB} MB): se omite la actualización")
     fi
 
     local estado_gestor
@@ -883,7 +902,7 @@ stk_preflight() {
         break
     done
 
-    echo "   Red: ${PRE_RED}   Espacio: ${PRE_ESPACIO_MB} MB   Batería: ${PRE_BATERIA}"
+    echo "   Red: ${PRE_RED}   Espacio: ${PRE_ESPACIO_MB} MB (${PRE_ESPACIO_RUTA})   Batería: ${PRE_BATERIA}"
     local aviso
     for aviso in "${PRE_AVISOS[@]}"; do
         echo "   ⚠ $aviso"
