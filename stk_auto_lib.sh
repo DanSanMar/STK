@@ -953,15 +953,32 @@ stk_extraer_incidencias() {
     [ -s "$logfile" ] || return 0
     declare -p ACT_INCIDENCIAS >/dev/null 2>&1 || ACT_INCIDENCIAS=()
 
-    local linea limpia existente duplicado
-    while IFS= read -r linea; do
+    local linea limpia existente duplicado nuevos=0
+    while IFS= read -r linea || [ -n "$linea" ]; do
+        [ "$nuevos" -ge 12 ] && break
         # Las líneas que STK añade al log con el comando ejecutado no son
         # incidencias del gestor (contienen "Timeout"/"lock" en las opciones).
         case "$linea" in
             '[STK] CMD:'*) continue ;;
         esac
-        limpia=$(printf '%s' "$linea" | sed 's/\x1B\[[0-9;]*[mK]//g' | cut -c1-200)
+        stk_limpiar_linea "$linea" limpia
+        limpia="${limpia:0:200}"
         [ -n "$limpia" ] || continue
+
+        # El progreso y los nombres de paquetes NO son errores. En especial,
+        # "filelock" no debe contarse como un problema de lock.
+        if stk_progreso_es_barra "${Package:-}" "$limpia" \
+           || [[ "$limpia" =~ ^[[:space:]]*\([0-9]+/[0-9]+\)[[:space:]] ]] \
+           || [[ "$limpia" =~ ^[[:space:]]*(Packages|Unpacking|Desempaquetando|Setting[[:space:]]+up|Configurando|Upgrading|Actualizando|Installing|Instalando|Removing|Eliminando|Reinstalling|Reinstalando|Downgrading|Rebajando|Get:|Fetched)[[:space:]:] ]] \
+           || [[ "$limpia" == *" -> "* ]]; then
+            continue
+        fi
+
+        # Solo palabras completas: "lock"/"bloqueado" como término, nunca
+        # dentro de un nombre de paquete (python-filelock).
+        if ! [[ "$limpia" =~ (^|[^[:alnum:]_])(error|failed|failure|warning|warn|E:|W:|cannot|unable|no[[:space:]]se[[:space:]]pudo|no[[:space:]]se[[:space:]]ha[[:space:]]podido|falló|fallido|lock|bloquead[a-z]*)([^[:alnum:]_]|$) ]]; then
+            continue
+        fi
 
         duplicado=false
         for existente in "${ACT_INCIDENCIAS[@]}"; do
@@ -971,7 +988,8 @@ stk_extraer_incidencias() {
 
         ACT_INCIDENCIAS+=("$limpia")
         registrar_log "$nivel" "ACTUALIZACIÓN: $limpia"
-    done < <(grep -iE '(error|failed|failure|warning|warn|\bE:|\bW:|cannot|unable|no se pudo|no se ha podido|falló|fallido|lock|bloquead)' "$logfile" 2>/dev/null | tail -n 12)
+        nuevos=$(( nuevos + 1 ))
+    done < "$logfile"
 }
 
 # ==============================================================================

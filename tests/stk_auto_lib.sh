@@ -303,6 +303,26 @@ check "detecta cambios mencionados en el log" "$v" "si"
 stk_log_tiene_cambios "$TMP_TEST/vacio.log" && v=si || v=no
 check "log vacío sin cambios" "$v" "no"
 
+printf '=== incidencias: solo errores reales ===\n'
+ACT_INCIDENCIAS=()
+Package=pacman
+cat > "$TMP_TEST/incidencias.log" <<'EOF'
+[STK] CMD: pacman -Syu --noconfirm --color never
+             lib32-glibc-2.44+r95+ga19add984c22-1  python-filelock-4.2.2-1
+      python-filelock-4.2.2-1-any
+      python-filelock-...   325,4 KiB  1247 KiB/s 00:00 [######################] 100%
+      (5/5) actualizando python-filelock
+error: failed to commit transaction (conflicting files)
+warning: foo se omitió
+EOF
+stk_extraer_incidencias "$TMP_TEST/incidencias.log"
+check "solo avisos reales" "${#ACT_INCIDENCIAS[@]}" "2"
+check "filelock no cuenta como incidencia" \
+    "$(printf '%s\n' "${ACT_INCIDENCIAS[*]}" | grep -c 'filelock')" "0"
+check "error real conservado" "${ACT_INCIDENCIAS[0]}" \
+    "error: failed to commit transaction (conflicting files)"
+check "aviso real conservado" "${ACT_INCIDENCIAS[1]}" "warning: foo se omitió"
+
 echo ""
 if [ "$falla" -eq 0 ]; then
     echo "RESULTADO: OK"

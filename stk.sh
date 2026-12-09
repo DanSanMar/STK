@@ -1210,7 +1210,7 @@ modo_auto() {
             # Las incidencias detectadas en la salida del gestor ya están en
             # la bitácora; también se muestran aquí para que no se pierdan.
             if [ ${#ACT_INCIDENCIAS[@]} -gt 0 ]; then
-                pintar "$AMARILLO" "   └─ ⚠ ${#ACT_INCIDENCIAS[@]} incidencia(s) registrada(s) en la bitácora:"
+                pintar "$AMARILLO" "   └─ ⚠ ${#ACT_INCIDENCIAS[@]} aviso(s) real(es) detectado(s) en la salida (también en la bitácora):"
                 local inc
                 for inc in "${ACT_INCIDENCIAS[@]}"; do
                     echo "      • $inc"
@@ -1353,7 +1353,7 @@ modo_auto() {
 
     # Incidencias de la actualización: antes se perdían al borrar el log temporal.
     if [ ${#ACT_INCIDENCIAS[@]} -gt 0 ]; then
-        echo -e "\n${AMARILLO}⚠️ Incidencias de actualización (guardadas en la bitácora):${RESET}"
+        echo -e "\n${AMARILLO}⚠️ Errores/avisos reales de la actualización (guardados en la bitácora):${RESET}"
         local inc
         for inc in "${ACT_INCIDENCIAS[@]}"; do echo -e "   • $inc"; done
     fi

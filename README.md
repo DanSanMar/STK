@@ -4,7 +4,7 @@
 <img width="500" height="300" alt="STK Banner" src="https://github.com/DanSanMar/STK/blob/main/img/1.png" />
 
 <!-- ETIQUETAS ESENCIALES -->
-![Version](https://img.shields.io/badge/versión-7.1.29-blue?style=flat-square&logo=github)
+![Version](https://img.shields.io/badge/versión-7.1.30-blue?style=flat-square&logo=github)
 ![Estado](https://img.shields.io/badge/estado-En%20Desarrollo-yellow?style=flat-square&logo=github)
 ![Linux](https://img.shields.io/badge/plataforma-Linux-success?style=flat-square&logo=linux)
 ![Bash](https://img.shields.io/badge/bash-4.0+-brightgreen?style=flat-square&logo=gnu-bash)
@@ -13,7 +13,7 @@
 ![GitHub stars](https://img.shields.io/github/stars/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 ![GitHub last commit](https://img.shields.io/github/last-commit/DanSanMar/System-Tool-Kit?style=flat-square&logo=github)
 
-# 🛠️ STK - System Tool Kit (v7.1.29)
+# 🛠️ STK - System Tool Kit (v7.1.30)
 
 </div>
 
@@ -202,7 +202,11 @@ Si ya has clonado STK, ejecuta `sudo ./stk.sh` y elige `s` cuando falten herrami
 
 ## 📝 Registro de Cambios
 
-### 📝 v7.1.29 (Actual)
+### 📝 v7.1.30 (Actual)
+* **Incidencias bien clasificadas:** Las líneas de progreso, contadores `(5/5) actualizando …`, barras de descarga y nombres de paquetes ya no se cuentan como incidencias. El caso que hacía aparecer `python-filelock` como error está corregido: `lock`/`bloqueado` solo se buscan como palabra completa.
+* **Mensaje más honesto:** El aviso pasa a decir «aviso(s) real(es) detectado(s) en la salida» y el resumen «Errores/avisos reales de la actualización», en vez de «incidencias registradas».
+
+### 📝 v7.1.29
 * **Detalle de paquetes en Arch/pacman:** El extractor reconoce ahora la salida localizada (`(1/2) actualizando firefox`) y la inglesa, y usa como respaldo la línea `Packages (n) paquete-viejo -> paquete-nuevo`. Corrige el resumen que mostraba `0 actualizados` cuando el detalle sí tenía actualizaciones.
 * **Sin falsos «sin cambios»:** Si la salida del gestor menciona cambios pero no se pueden extraer los nombres, el bloque indica «No identificado» y remite al detalle completo, en vez de afirmar que no había actualizaciones.
 * **Latido en vivo localizado:** Los mensajes de fase y las líneas de paquetes se resumen también en español (`Sincronizando bases de datos…`, `Desempaquetando …`, `Actualizando …`).
