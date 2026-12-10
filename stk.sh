@@ -37,8 +37,6 @@ LOG_INFO="INFO"
 LOG_WARN="WARN"
 LOG_ERR="ERROR"
 
-DATE=$(date +"%d/%m/%Y")
-
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # Biblioteca compartida: estética + capa de compatibilidad (terminfo/fzf/TTY).
@@ -63,7 +61,7 @@ V="${STK_VERSION:?STK_VERSION no definida; carga stk_ui_lib.sh}"
 stk_elegir_tmp >/dev/null
 STK_TMP_DIR="$STK_TMP_DIR_ELEGIDO"
 if [ -d "$STK_TMP_DIR" ]; then
-    trap 'rm -rf "$STK_TMP_DIR"' EXIT
+    trap '[ -n "${STK_TMP_DIR:-}" ] && [ -d "${STK_TMP_DIR:-}" ] && rm -rf -- "$STK_TMP_DIR"' EXIT
 else
     STK_TMP_DIR="${TMPDIR:-/tmp}"
 fi
@@ -521,6 +519,7 @@ install_tools() {
     fi
 
     # --- SISTEMAS TRADICIONALES ---
+    local rc_refresh=0 rc_pkg=0 fallos=0
     echo -e "\n${AZUL}🔄 Actualizando repositorios ($Package)...${RESET}"
     case "$Package" in
         "apt") apt update -y ;;
@@ -528,6 +527,11 @@ install_tools() {
         "pacman") pacman -Sy ;;
         "zypper") zypper refresh ;;
     esac
+    rc_refresh=$?
+    if [ "$rc_refresh" -ne 0 ]; then
+        pintar "$AMARILLO" "⚠️ No se pudieron actualizar los repositorios (rc=$rc_refresh). Se intentará instalar igualmente."
+        registrar_log "$LOG_WARN" "Fallo al refrescar repositorios ($Package, rc=$rc_refresh)"
+    fi
 
     for pkg in "${paquetes[@]}"; do
         echo -e "${AZUL}📦 Instalando paquete: $pkg...${RESET}"
@@ -537,6 +541,12 @@ install_tools() {
             "pacman") pacman -S --noconfirm "$pkg" ;;
             "zypper") zypper install -y "$pkg" ;;
         esac
+        rc_pkg=$?
+        if [ "$rc_pkg" -ne 0 ]; then
+            pintar "$ROJO" "❌ No se pudo instalar: $pkg (rc=$rc_pkg)"
+            registrar_log "$LOG_ERR" "Fallo al instalar paquete: $pkg (rc=$rc_pkg, gestor=$Package)"
+            fallos=$((fallos + 1))
+        fi
     done
 
     # Habilitar e iniciar el demonio de Cron si se instaló crontab
@@ -548,6 +558,11 @@ install_tools() {
             "zypper") systemctl enable --now cron &>/dev/null ;;
         esac
     fi
+
+    if [ "$fallos" -gt 0 ]; then
+        return 1
+    fi
+    return 0
 }
 
 mostrar_instrucciones() {
@@ -640,10 +655,10 @@ check_dependencies() {
 
 comprobar_firewall() {
     # 1. Inspeccionar reglas reales en el Kernel vía nftables
-    if command -v nft &>/dev/null && [ $(nft list ruleset 2>/dev/null | wc -l) -gt 0 ]; then
+    if command -v nft &>/dev/null && [ "$(nft list ruleset 2>/dev/null | wc -l)" -gt 0 ]; then
         return 0
     # 2. Inspeccionar reglas reales en el Kernel vía iptables
-    elif command -v iptables &>/dev/null && [ $(iptables -S 2>/dev/null | grep -E '^-A' | wc -l) -gt 0 ]; then
+    elif command -v iptables &>/dev/null && [ "$(iptables -S 2>/dev/null | grep -E '^-A' | wc -l)" -gt 0 ]; then
         return 0
     # 3. Verificar estado de UFW (Debian/Ubuntu)
     elif command -v ufw &>/dev/null && ufw status 2>/dev/null | grep -q "status: active"; then
@@ -1445,7 +1460,7 @@ auditoria_seguridad() {
     trap "stk_limpiar; trap salir SIGINT SIGTERM; return" SIGINT
     stk_limpiar
     mostrar_logo
-    pintar $MAGENTA "--- AUDITORÍA Y RECOMENDACIONES DE SEGURIDAD ---"
+    pintar "$MAGENTA" "--- AUDITORÍA Y RECOMENDACIONES DE SEGURIDAD ---"
     echo ""
 
     local sugerencias=()
@@ -1456,39 +1471,39 @@ auditoria_seguridad() {
     # ==========================================
     # 1. AUDITORÍA DE USUARIOS Y PRIVILEGIOS
     # ==========================================
-    pintar $MAGENTA "--- 1. USUARIOS, PRIVILEGIOS Y CUENTAS ---"
+    pintar "$MAGENTA" "--- 1. USUARIOS, PRIVILEGIOS Y CUENTAS ---"
     echo ""
 
     # A. Cuentas con UID 0
     ((total_checks++))
-    pintar $AMARILLO "🔍 Verificando cuentas con privilegio UID 0:"
+    pintar "$AMARILLO" "🔍 Verificando cuentas con privilegio UID 0:"
     local uid_zero
     uid_zero=$(awk -F: '$3 == 0 {print "  • " $1}' /etc/passwd)
     echo "$uid_zero"
     if [ $(echo "$uid_zero" | wc -l) -gt 1 ]; then
-        pintar $ROJO_BRILLANTE "  ⚠️ ¡Alerta! Hay cuentas de superusuario adicionales a root."
+        pintar "$ROJO_BRILLANTE" "  ⚠️ ¡Alerta! Hay cuentas de superusuario adicionales a root."
         registrar_log "$LOG_ERR" "SEGURIDAD: Múltiples cuentas detectadas con UID 0"
         sugerencias+=("⚠️ UID 0: Revisa /etc/passwd y elimina las cuentas UID 0 no oficiales.")
         ((alertas_count++))
     else
-        pintar $VERDE "  ✔ Solo la cuenta 'root' tiene UID 0."
+        pintar "$VERDE" "  ✔ Solo la cuenta 'root' tiene UID 0."
         ((checks_passed++))
     fi
     echo ""
 
     # B. Cuentas sin contraseña activa
     ((total_checks++))
-    pintar $AMARILLO "🔍 Verificando existencia de cuentas sin contraseña:"
+    pintar "$AMARILLO" "🔍 Verificando existencia de cuentas sin contraseña:"
     local nopass_users
     nopass_users=$(awk -F: '($2 == "" || $2 == "!") {print $1}' /etc/shadow 2>/dev/null)
     if [ -n "$nopass_users" ]; then
-        pintar $ROJO_BRILLANTE "  ⚠️ Cuentas detectadas sin contraseña configurada:"
+        pintar "$ROJO_BRILLANTE" "  ⚠️ Cuentas detectadas sin contraseña configurada:"
         echo "$nopass_users" | awk '{print "  • " $0}'
         sugerencias+=("🔑 Contraseñas: Asigna contraseña o bloquea las cuentas sin clave en /etc/shadow.")
         registrar_log "$LOG_WARN" "SEGURIDAD: Cuentas sin contraseña detectadas"
         ((alertas_count++))
     else
-        pintar $VERDE "  ✔ Todas las cuentas del sistema poseen credenciales o están bloqueadas."
+        pintar "$VERDE" "  ✔ Todas las cuentas del sistema poseen credenciales o están bloqueadas."
         ((checks_passed++))
     fi
     echo ""
@@ -1496,12 +1511,12 @@ auditoria_seguridad() {
     # ==========================================
     # 2. AUDITORÍA DE RED Y SERVICIOS
     # ==========================================
-    pintar $MAGENTA "--- 2. RED Y PUERTOS EN ESCUCHA ---"
+    pintar "$MAGENTA" "--- 2. RED Y PUERTOS EN ESCUCHA ---"
     echo ""
 
     # A. Sockets Abiertos
     ((total_checks++))
-    pintar $AMARILLO "🔍 Sockets y servicios escuchando públicamente (0.0.0.0 / ::):"
+    pintar "$AMARILLO" "🔍 Sockets y servicios escuchando públicamente (0.0.0.0 / ::):"
     if command -v ss &>/dev/null; then
         local listening_ports
         listening_ports=$(ss -tulpn 2>/dev/null | grep LISTEN)
@@ -1521,26 +1536,26 @@ auditoria_seguridad() {
                 ((checks_passed++))
             fi
         else
-            pintar $VERDE "  ✔ No se detectaron puertos escuchando públicamente."
+            pintar "$VERDE" "  ✔ No se detectaron puertos escuchando públicamente."
             ((checks_passed++))
         fi
     else
-        pintar $ROJO "  ❌ Comando 'ss' no encontrado."
+        pintar "$ROJO" "  ❌ Comando 'ss' no encontrado."
     fi
     echo ""
 
     # B. Intérpretes con conexiones establecidas (posible reverse shell)
     ((total_checks++))
-    pintar $AMARILLO "🔍 Intérpretes con conexiones establecidas (posible reverse shell):"
+    pintar "$AMARILLO" "🔍 Intérpretes con conexiones establecidas (posible reverse shell):"
     local rs_shells
     rs_shells=$(reverse_shell_alerta)
     if [ "$rs_shells" == "ok" ]; then
-        pintar $VERDE "  ✔ Ninguna conexión de intérprete sospechosa."
+        pintar "$VERDE" "  ✔ Ninguna conexión de intérprete sospechosa."
         ((checks_passed++))
     elif [ "$rs_shells" == "N/D" ]; then
-        pintar $AZUL "  ℹ️ No se pudo comprobar (falta el comando 'ss')."
+        pintar "$AZUL" "  ℹ️ No se pudo comprobar (falta el comando 'ss')."
     else
-        pintar $ROJO_BRILLANTE "  ⚠️ ${rs_shells#⚠ }"
+        pintar "$ROJO_BRILLANTE" "  ⚠️ ${rs_shells#⚠ }"
         sugerencias+=("🕵️ Reverse shell: Revisa las conexiones con 'ss -tupn state established' y valida los procesos implicados.")
         registrar_log "$LOG_WARN" "SEGURIDAD: Posible reverse shell detectada"
         ((alertas_count++))
@@ -1549,7 +1564,7 @@ auditoria_seguridad() {
 
     # C. Robustecimiento de Red (Kernel Sysctl)
     ((total_checks++))
-    pintar $AMARILLO "🔍 Parámetros de seguridad del Kernel (Sysctl Network):"
+    pintar "$AMARILLO" "🔍 Parámetros de seguridad del Kernel (Sysctl Network):"
     local syn_cookies accept_redirects
     syn_cookies=$(sysctl -n net.ipv4.tcp_syncookies 2>/dev/null)
     accept_redirects=$(sysctl -n net.ipv4.conf.all.accept_redirects 2>/dev/null)
@@ -1559,10 +1574,10 @@ auditoria_seguridad() {
     [[ "$accept_redirects" =~ ^[0-9]+$ ]] || accept_redirects=1
 
     if [ "$syn_cookies" -eq 1 ] && [ "$accept_redirects" -eq 0 ]; then
-        pintar $VERDE "  ✔ Protección TCP SYN Cookies activa y Redirecciones ICMP desactivadas."
+        pintar "$VERDE" "  ✔ Protección TCP SYN Cookies activa y Redirecciones ICMP desactivadas."
         ((checks_passed++))
     else
-        pintar $AMARILLO "  ⚠️ Configuración de red del kernel mejorable."
+        pintar "$AMARILLO" "  ⚠️ Configuración de red del kernel mejorable."
         [ "$syn_cookies" -ne 1 ] && sugerencias+=("🌐 Kernel: Habilita SYN Cookies (sysctl net.ipv4.tcp_syncookies=1).")
         [ "$accept_redirects" -ne 0 ] && sugerencias+=("🌐 Kernel: Deshabilita ICMP Redirects (sysctl net.ipv4.conf.all.accept_redirects=0).")
         ((alertas_count++))
@@ -1570,7 +1585,7 @@ auditoria_seguridad() {
     echo ""
     # D. Auditoría de Intentos SSH / Auth
     ((total_checks++))
-    pintar $AMARILLO "🔍 Accesos fallidos de seguridad recientes (SSH/Auth):"
+    pintar "$AMARILLO" "🔍 Accesos fallidos de seguridad recientes (SSH/Auth):"
     local ssh_logs=""
     case "$Package" in
         apt)
@@ -1590,7 +1605,7 @@ auditoria_seguridad() {
         registrar_log "$LOG_WARN" "SEGURIDAD: Detectados accesos fallidos SSH recientes"
         ((alertas_count++))
     else
-        pintar $VERDE "  ✔ Sin registros recientes de ataques o contraseñas fallidas por SSH."
+        pintar "$VERDE" "  ✔ Sin registros recientes de ataques o contraseñas fallidas por SSH."
         ((checks_passed++))
     fi
     echo ""
@@ -1598,12 +1613,12 @@ auditoria_seguridad() {
     # ==========================================
     # 3. SISTEMA DE ARCHIVOS Y BINARIOS
     # ==========================================
-    pintar $MAGENTA "--- 3. ARCHIVOS Y PERMISOS DE SISTEMA ---"
+    pintar "$MAGENTA" "--- 3. ARCHIVOS Y PERMISOS DE SISTEMA ---"
     echo ""
 
     # A. Ejecutables SUID
     ((total_checks++))
-    pintar $AMARILLO "🔍 Archivos con bit SUID activado (Permisos de elevación):"
+    pintar "$AMARILLO" "🔍 Archivos con bit SUID activado (Permisos de elevación):"
     local suid_files
     suid_files=$(find /usr/bin /usr/sbin /bin /sbin -perm -4000 2>/dev/null)
     local suid_count
@@ -1611,11 +1626,11 @@ auditoria_seguridad() {
 
     echo -e "  • Total de ejecutables SUID detectados: ${BLANCO}${suid_count}${RESET}"
     if [ "$suid_count" -gt "$AUTO_LIMITE_SUID" ]; then
-        pintar $AMARILLO "  ⚠️ Umbral alto de binarios SUID detectado."
+        pintar "$AMARILLO" "  ⚠️ Umbral alto de binarios SUID detectado."
         sugerencias+=("🛡️ SUID Elevado: Hay $suid_count binarios SUID. Audítalos con: find / -perm -4000")
         ((alertas_count++))
     else
-        pintar $VERDE "  ✔ Cantidad de binarios SUID dentro de rangos normales."
+        pintar "$VERDE" "  ✔ Cantidad de binarios SUID dentro de rangos normales."
         ((checks_passed++))
     fi
     echo ""
@@ -1623,18 +1638,18 @@ auditoria_seguridad() {
     # ==========================================
     # 4. MÓDULOS DE SEGURIDAD Y FIREWALL ($Package)
     # ==========================================
-    pintar $MAGENTA "--- 4. CORTAFUEGOS Y MÓDULOS MAC ($Package) ---"
+    pintar "$MAGENTA" "--- 4. CORTAFUEGOS Y MÓDULOS MAC ($Package) ---"
     echo ""
 
     # A. Cortafuegos
     ((total_checks++))
-    pintar $AMARILLO "🔍 Estado del Cortafuegos (Firewall):"
+    pintar "$AMARILLO" "🔍 Estado del Cortafuegos (Firewall):"
 
     if comprobar_firewall; then
-        pintar $VERDE "  ✔ Se detectaron reglas de cortafuegos activas en el sistema."
+        pintar "$VERDE" "  ✔ Se detectaron reglas de cortafuegos activas en el sistema."
         ((checks_passed++))
     else
-        pintar $ROJO_BRILLANTE "  ⚠️ No se detectó ningún cortafuegos o motor de filtrado activo."
+        pintar "$ROJO_BRILLANTE" "  ⚠️ No se detectó ningún cortafuegos o motor de filtrado activo."
         registrar_log "$LOG_WARN" "SEGURIDAD: Firewall inactivo o sin reglas filtrando."
         sugerencias+=("🔥 Firewall: Habilita y configura el cortafuegos de tu sistema (ufw/firewalld/nftables).")
         ((alertas_count++))
@@ -1643,13 +1658,13 @@ auditoria_seguridad() {
 
     # B. Módulos MAC (SELinux / AppArmor)
     ((total_checks++))
-    pintar $AMARILLO "🔍 Módulos de Control de Acceso Mandatorio (MAC):"
+    pintar "$AMARILLO" "🔍 Módulos de Control de Acceso Mandatorio (MAC):"
     if command -v getenforce &>/dev/null; then
         local selinux_st
         selinux_st=$(getenforce)
         echo -e "  • SELinux Estado: ${BLANCO}${selinux_st}${RESET}"
         if [ "$selinux_st" == "Enforcing" ]; then
-            pintar $VERDE "  ✔ SELinux está activo en modo Enforcing."
+            pintar "$VERDE" "  ✔ SELinux está activo en modo Enforcing."
             ((checks_passed++))
         else
             sugerencias+=("🛡️ SELinux: Cambia el modo a Enforcing en /etc/selinux/config.")
@@ -1658,10 +1673,10 @@ auditoria_seguridad() {
         fi
     elif command -v aa-status &>/dev/null; then
         if aa-status --enabled 2>/dev/null; then
-            pintar $VERDE "  ✔ AppArmor está activo y protegiendo los perfiles."
+            pintar "$VERDE" "  ✔ AppArmor está activo y protegiendo los perfiles."
             ((checks_passed++))
         else
-            pintar $ROJO_BRILLANTE "  ⚠️ AppArmor está inactivo."
+            pintar "$ROJO_BRILLANTE" "  ⚠️ AppArmor está inactivo."
             sugerencias+=("🛡️ AppArmor: Activa el módulo ejecutando 'systemctl enable --now apparmor'.")
             registrar_log "$LOG_WARN" "SEGURIDAD: AppArmor deshabilitado"
             ((alertas_count++))
@@ -1680,7 +1695,7 @@ auditoria_seguridad() {
     [ "$total_checks" -gt 0 ] && score=$(( (checks_passed * 100) / total_checks ))
 
     echo -e "${CIAN}====================================================${RESET}"
-    pintar $BLANCO "📊 BALANCE Y PUNTUACIÓN DE SEGURIDAD:"
+    pintar "$BLANCO" "📊 BALANCE Y PUNTUACIÓN DE SEGURIDAD:"
     echo -e "  • Pruebas superadas: ${VERDE}${checks_passed}/${total_checks}${RESET}"
     echo -e "  • Alertas encontradas: ${ROJO_BRILLANTE}${alertas_count}${RESET}"
 
@@ -1694,12 +1709,12 @@ auditoria_seguridad() {
     echo -e "${CIAN}----------------------------------------------------${RESET}"
 
     if [ ${#sugerencias[@]} -gt 0 ]; then
-        pintar $AMARILLO "💡 PLAN DE ACCIÓN Y SUGERENCIAS RECOMENDADAS:"
+        pintar "$AMARILLO" "💡 PLAN DE ACCIÓN Y SUGERENCIAS RECOMENDADAS:"
         for sug in "${sugerencias[@]}"; do
             echo -e "  $sug"
         done
     else
-        pintar $VERDE_BRILLANTE "🎉 ¡Excelente! El sistema superó los test de seguridad."
+        pintar "$VERDE_BRILLANTE" "🎉 ¡Excelente! El sistema superó los test de seguridad."
     fi
     echo -e "${CIAN}====================================================${RESET}"
 
@@ -2096,17 +2111,17 @@ instalar_programa() {
     stk_limpiar
     mostrar_logo
     echo ""
-    read -p "Escriba el nombre del programa que desea instalar/actualizar: " programa
+    read -r -p "Escriba el nombre del programa que desea instalar/actualizar: " programa
 
     # Validar que el usuario no dejó el nombre vacío
     if [[ -z "$programa" ]]; then
-        pintar $ROJO "⚠️ No escribió ningún nombre. Intenteló otra vez."
+        pintar "$ROJO" "⚠️ No escribió ningún nombre. Intenteló otra vez."
         sleep 2
         trap salir SIGINT SIGTERM
         return 1
     fi
-    if [[ ! "$programa" =~ ^[a-zA-Z0-9_.-]+$ ]]; then
-            pintar $ROJO "⚠️ El nombre contiene caracteres no válidos."
+    if [[ ! "$programa" =~ ^[a-zA-Z0-9_.][a-zA-Z0-9_.-]*$ ]]; then
+            pintar "$ROJO" "⚠️ El nombre contiene caracteres no válidos."
             sleep 2
             trap salir SIGINT SIGTERM
             return 1
@@ -2122,38 +2137,38 @@ instalar_programa() {
 
     # 2. Ejecución de comandos (CORREGIDOS)
     if [ "$IMMUTABLE" = true ]; then
-        pintar $AMARILLO "💡 En sistemas inmutables, para aplicaciones de escritorio se recomienda Flatpak."
-        pintar $VERDE "Instalando/actualizando $programa en una capa rpm-ostree..."
+        pintar "$AMARILLO" "💡 En sistemas inmutables, para aplicaciones de escritorio se recomienda Flatpak."
+        pintar "$VERDE" "Instalando/actualizando $programa en una capa rpm-ostree..."
         if rpm-ostree install --idempotent --allow-inactive --apply-live "$programa"; then
             ESTADO_INSTALACION=0
         else
             rpm-ostree install --idempotent --allow-inactive "$programa"
             ESTADO_INSTALACION=$?
             if [ $ESTADO_INSTALACION -eq 0 ]; then
-                pintar $AMARILLO "🔄 Reinicia el sistema para usar $programa."
+                pintar "$AMARILLO" "🔄 Reinicia el sistema para usar $programa."
             fi
         fi
     else
         case "$Package" in
             apt)
-                pintar $VERDE "Actualizando índices e instalando/actualizando $programa..."
+                pintar "$VERDE" "Actualizando índices e instalando/actualizando $programa..."
                 apt update
                 apt install "$programa" -y  # Corregido "insall" por "install"
                 ESTADO_INSTALACION=$?
                 ;;
             dnf)
-                pintar $VERDE "Instalando/actualizando $programa..."
+                pintar "$VERDE" "Instalando/actualizando $programa..."
                 dnf install "$programa" -y
                 ESTADO_INSTALACION=$?
                 ;;
             pacman)
-                pintar $VERDE "Instalando/actualizando $programa..."
+                pintar "$VERDE" "Instalando/actualizando $programa..."
                 # CORRECCIÓN: pacman no usa "install", usa "-S"
                 pacman -S --noconfirm "$programa"
                 ESTADO_INSTALACION=$?
                 ;;
             zypper)
-                pintar $VERDE "Instalando/actualizando $programa..."
+                pintar "$VERDE" "Instalando/actualizando $programa..."
                 zypper install -y "$programa"
                 ESTADO_INSTALACION=$?
                 ;;
@@ -2168,10 +2183,10 @@ instalar_programa() {
 
     # 3. Resultado final
     if [ $ESTADO_INSTALACION -eq 0 ]; then
-        pintar $VERDE_BRILLANTE "✔ ¡$programa se ha instalado/actualizado correctamente!"
+        pintar "$VERDE_BRILLANTE" "✔ ¡$programa se ha instalado/actualizado correctamente!"
         registrar_log "$LOG_INFO" "Programa instalado: $programa"
     else
-        pintar $ROJO "✘ Hubo un error..."
+        pintar "$ROJO" "✘ Hubo un error..."
         registrar_log "$LOG_ERR" "Error al intentar instalar: $programa"
     fi
 
@@ -2185,16 +2200,16 @@ desinstalar_programa() {
     stk_limpiar
     mostrar_logo
     echo ""
-    read -p "Escriba el nombre del programa que desea desinstalar: " programa
+    read -r -p "Escriba el nombre del programa que desea desinstalar: " programa
 
     if [[ -z "$programa" ]]; then
-        pintar $ROJO "⚠️ No escribió ningún nombre."
+        pintar "$ROJO" "⚠️ No escribió ningún nombre."
         sleep 2
         trap salir SIGINT SIGTERM
         return 1
     fi
-    if [[ ! "$programa" =~ ^[a-zA-Z0-9_.-]+$ ]]; then
-        pintar $ROJO "⚠️ El nombre contiene caracteres no válidos."
+    if [[ ! "$programa" =~ ^[a-zA-Z0-9_.][a-zA-Z0-9_.-]*$ ]]; then
+        pintar "$ROJO" "⚠️ El nombre contiene caracteres no válidos."
         sleep 2
         trap salir SIGINT SIGTERM
         return 1
@@ -2206,36 +2221,36 @@ desinstalar_programa() {
     local ESTADO_DESINSTALACION=1
 
     if [ "$IMMUTABLE" = true ]; then
-        pintar $VERDE "Eliminando $programa de la capa rpm-ostree..."
+        pintar "$VERDE" "Eliminando $programa de la capa rpm-ostree..."
         rpm-ostree uninstall "$programa"
         ESTADO_DESINSTALACION=$?
         if [ $ESTADO_DESINSTALACION -eq 0 ]; then
-            pintar $AMARILLO "🔄 Reinicia el sistema para aplicar la eliminación."
+            pintar "$AMARILLO" "🔄 Reinicia el sistema para aplicar la eliminación."
         fi
     else
         case "$Package" in
             apt)
-                pintar $VERDE "Eliminando y limpiando configuraciones (APT)..."
+                pintar "$VERDE" "Eliminando y limpiando configuraciones (APT)..."
                 apt purge "$programa" -y && apt autoremove -y
                 ESTADO_DESINSTALACION=$?
                 ;;
             dnf)
-                pintar $VERDE "Eliminando paquete (DNF)..."
+                pintar "$VERDE" "Eliminando paquete (DNF)..."
                 dnf remove "$programa" -y
                 ESTADO_DESINSTALACION=$?
                 ;;
             pacman)
-                pintar $VERDE "Eliminando paquete y dependencias no usadas (PACMAN)..."
+                pintar "$VERDE" "Eliminando paquete y dependencias no usadas (PACMAN)..."
                 pacman -Rs --noconfirm "$programa"
                 ESTADO_DESINSTALACION=$?
                 ;;
             zypper)
-                pintar $VERDE "Eliminando paquete (ZYPPER)..."
+                pintar "$VERDE" "Eliminando paquete (ZYPPER)..."
                 zypper remove -y "$programa"
                 ESTADO_DESINSTALACION=$?
                 ;;
             *)
-                pintar $ROJO "❌ Package no compatible."
+                pintar "$ROJO" "❌ Package no compatible."
                 registrar_log "$LOG_ERR" "Desinstalación cancelada: gestor no compatible ($Package) para $programa"
                 trap salir SIGINT SIGTERM
                 return 1
@@ -2245,9 +2260,9 @@ desinstalar_programa() {
 
     if [ $ESTADO_DESINSTALACION -eq 0 ]; then
         registrar_log "$LOG_WARN" "Programa eliminado: $programa"
-        pintar $VERDE_BRILLANTE "✔ ¡$programa ha sido eliminado correctamente!"
+        pintar "$VERDE_BRILLANTE" "✔ ¡$programa ha sido eliminado correctamente!"
     else
-        pintar $ROJO "✘ Error al intentar desinstalar $programa."
+        pintar "$ROJO" "✘ Error al intentar desinstalar $programa."
         registrar_log "$LOG_ERR" "Error al desinstalar $programa con $Package"
     fi
     stk_volver_menu "Presione Enter para volver..."
@@ -2277,17 +2292,17 @@ modificar_permisos_usuario() {
         1)
             gpasswd -d "$user" "$grupo_admin" 2>/dev/null
             usermod -s /bin/bash "$user" 2>/dev/null
-            pintar $VERDE "✔ Privilegios elevados removidos. '$user' es un usuario Estándar."
+            pintar "$VERDE" "✔ Privilegios elevados removidos. '$user' es un usuario Estándar."
             registrar_log "$LOG_INFO" "Permisos cambiados: $user -> Estándar"
             ;;
         2)
             usermod -aG "$grupo_admin" "$user" 2>/dev/null
             usermod -s /bin/bash "$user" 2>/dev/null
-            pintar $VERDE_BRILLANTE "✔ Usuario '$user' añadido al grupo $grupo_admin (Administrador)."
+            pintar "$VERDE_BRILLANTE" "✔ Usuario '$user' añadido al grupo $grupo_admin (Administrador)."
             registrar_log "$LOG_WARN" "Permisos elevados otorgados: $user -> Administrador ($grupo_admin)"
             ;;
         *)
-            pintar $AZUL "Operación cancelada sin cambios de permisos."
+            pintar "$AZUL" "Operación cancelada sin cambios de permisos."
             ;;
     esac
 }
@@ -2316,12 +2331,12 @@ gestionar_usuarios() {
                 user=$(pedir_nombre)
                 if [ -n "$user" ]; then
                     if id "$user" &>/dev/null; then
-                        pintar $ROJO "⚠️ El usuario '$user' ya existe en el sistema."
+                        pintar "$ROJO" "⚠️ El usuario '$user' ya existe en el sistema."
                         sleep 2
                         continue
                     fi
 
-                    pintar $AMARILLO "➤ Creando usuario $user..."
+                    pintar "$AMARILLO" "➤ Creando usuario $user..."
                     local status_creacion=1
 
                     if [[ "$Package" == "apt" ]]; then
@@ -2333,16 +2348,16 @@ gestionar_usuarios() {
                     fi
 
                     if [ $status_creacion -eq 0 ]; then
-                        pintar $AMARILLO "🔑 Establezca la contraseña para $user:"
+                        pintar "$AMARILLO" "🔑 Establezca la contraseña para $user:"
                         passwd "$user"
 
                         registrar_log "$LOG_INFO" "Usuario creado: $user"
 
                         echo ""
-                        pintar $CIAN "--- ASIGNACIÓN INICIAL DE PERMISOS ---"
+                        pintar "$CIAN" "--- ASIGNACIÓN INICIAL DE PERMISOS ---"
                         modificar_permisos_usuario "$user"
                     else
-                        pintar $ROJO "❌ Error al crear el usuario '$user'."
+                        pintar "$ROJO" "❌ Error al crear el usuario '$user'."
                         registrar_log "$LOG_ERR" "Fallo al crear usuario: $user"
                     fi
                 fi
@@ -2352,7 +2367,7 @@ gestionar_usuarios() {
             3)
                 stk_limpiar
                 mostrar_logo
-                pintar $CIAN "--- MODIFICAR PERMISOS DE USUARIOS ---"
+                pintar "$CIAN" "--- MODIFICAR PERMISOS DE USUARIOS ---"
 
                 # Obtener listado de usuarios humanos (UID >= 1000)
                 local lista_users
@@ -2387,7 +2402,7 @@ gestionar_usuarios() {
                 user=$(pedir_nombre)
                 if [ -n "$user" ]; then
                     if ! id "$user" &>/dev/null; then
-                        pintar $ROJO "⚠️ El usuario '$user' no existe."
+                        pintar "$ROJO" "⚠️ El usuario '$user' no existe."
                         sleep 2
                         continue
                     fi
@@ -2397,7 +2412,7 @@ gestionar_usuarios() {
                     read -r conf
 
                     if [[ "$conf" == "s" || "$conf" == "S" ]]; then
-                        pintar $ROJO "➤ Eliminando usuario $user..."
+                        pintar "$ROJO" "➤ Eliminando usuario $user..."
 
                         # Matar procesos del usuario antes de borrarlo para evitar bloqueos
                         pkill -u "$user" 2>/dev/null
@@ -2408,9 +2423,9 @@ gestionar_usuarios() {
                             userdel -r "$user" 2>/dev/null && registrar_log "$LOG_WARN" "Usuario eliminado: $user"
                         fi
 
-                        pintar $VERDE "✔ Usuario '$user' eliminado correctamente."
+                        pintar "$VERDE" "✔ Usuario '$user' eliminado correctamente."
                     else
-                        pintar $AZUL "Operación cancelada."
+                        pintar "$AZUL" "Operación cancelada."
                     fi
                 fi
                 stk_volver_menu "Presione Enter para continuar..."
@@ -2423,13 +2438,13 @@ gestionar_usuarios() {
 listar_usuarios() {
     echo ""
     for u in $(awk -F: '$3 >= 1000 && $3 != 65534 {print $1}' /etc/passwd); do
-        pintar $AZUL "================================================================="
-        pintar $NEGRITA$CIAN "USUARIO: $MAGENTA $u"
+        pintar "$AZUL" "================================================================="
+        pintar "$NEGRITA"$CIAN "USUARIO: $MAGENTA $u"
         echo "-----------------------------------------------------------------"
-        pintar $NEGRITA$CIAN "GRUPOS : $AZUL_BRILLANTE $(id -nG "$u")"
+        pintar "$NEGRITA"$CIAN "GRUPOS : $AZUL_BRILLANTE $(id -nG "$u")"
         echo "-----------------------------------------------------------------"
-        pintar $NEGRITA$CIAN "SUDO   : $RESET $(sudo -l -U "$u")"
-        pintar $VERDE"================================================================="
+        pintar "$NEGRITA"$CIAN "SUDO   : $RESET $(sudo -l -U "$u")"
+        pintar "$VERDE""================================================================="
 
     done
     echo ""
@@ -2442,7 +2457,7 @@ pedir_nombre() {
 
     local nombre=""
     while [ -z "$nombre" ]; do
-        read -p "Ingrese nombre de usuario: " nombre
+        read -r -p "Ingrese nombre de usuario: " nombre
 
         if [ -z "$nombre" ]; then
             echo -e "${AMARILLO}⚠️ El nombre no puede estar vacío. Inténtelo de nuevo.${RESET}" >&2
@@ -2450,7 +2465,7 @@ pedir_nombre() {
         fi
 
 
-        if [[ ! "$nombre" =~ ^[a-zA-Z0-9_.-]+$ ]]; then
+        if [[ ! "$nombre" =~ ^[a-zA-Z0-9_.][a-zA-Z0-9_.-]*$ ]]; then
             echo -e "${ROJO}⚠️ El nombre contiene caracteres no válidos.${RESET}" >&2
             sleep 2
             nombre="" # Vaciamos para que el bucle vuelva a pedirlo
@@ -2465,7 +2480,7 @@ gestionar_servicios() {
 
         stk_limpiar
         mostrar_logo
-        pintar $MAGENTA "--- PANEL DE CONTROL DE SERVICIOS (Systemd) ---"
+        pintar "$MAGENTA" "--- PANEL DE CONTROL DE SERVICIOS (Systemd) ---"
         echo -e "${BLANCO}Seleccione un estado para filtrar servicios:${RESET}"
 
         # Menú de filtro usando fzf
@@ -2499,7 +2514,7 @@ menu_operaciones_servicio() {
     while true; do
 
         stk_limpiar
-        pintar $CIAN "⚙️ Gestionando: $svc"
+        pintar "$CIAN" "⚙️ Gestionando: $svc"
         echo "------------------------------------------------"
         # Mostramos el estado actual muy brevemente para tener contexto
         systemctl status "$svc" --no-pager | grep -E "Active:|Main PID:|Tasks:"
@@ -2515,7 +2530,7 @@ menu_operaciones_servicio() {
                     echo -e " ${VERDE_BRILLANTE}[OK]${RESET}"
                     sleep 1.5 # Tiempo para que el usuario vea el [OK]
                 else
-                    pintar $ROJO " [ERROR]"
+                    pintar "$ROJO" " [ERROR]"
                     registrar_log "$LOG_ERR" "Fallo al reiniciar: $svc"
                     sleep 2
                 fi
@@ -2527,20 +2542,20 @@ menu_operaciones_servicio() {
                     echo -e " ${VERDE_BRILLANTE}[OK]${RESET}"
                     sleep 1.5
                 else
-                    pintar $ROJO " [ERROR]"
+                    pintar "$ROJO" " [ERROR]"
                     registrar_log "$LOG_ERR" "Fallo al detener: $svc"
                     sleep 2
                 fi
                 ;;
             3)
-                pintar $AZUL "📄 Mostrando últimas 50 líneas de log (Journal)..."
+                pintar "$AZUL" "📄 Mostrando últimas 50 líneas de log (Journal)..."
                 echo "------------------------------------------------"
                 journalctl -u "$svc" -n 50 --no-pager
                 echo "------------------------------------------------"
                 stk_volver_menu "Presione Enter para volver a la gestión de $svc..."
                 ;;
             4)
-                pintar $AZUL "📋 Estado completo de $svc:"
+                pintar "$AZUL" "📋 Estado completo de $svc:"
                 echo "------------------------------------------------"
                 # Forzamos --no-pager para que no se bloquee y no necesite Ctrl+C
                 systemctl status "$svc" --no-pager
@@ -2549,9 +2564,9 @@ menu_operaciones_servicio() {
                 ;;
             5)
                 if systemctl is-enabled "$svc" &>/dev/null; then
-                    systemctl disable "$svc" && pintar $ROJO "✔ Deshabilitado en el arranque."
+                    systemctl disable "$svc" && pintar "$ROJO" "✔ Deshabilitado en el arranque."
                 else
-                    systemctl enable "$svc" && pintar $VERDE "✔ Habilitado en el arranque."
+                    systemctl enable "$svc" && pintar "$VERDE" "✔ Habilitado en el arranque."
                 fi
                 sleep 2
                 ;;
@@ -2727,7 +2742,7 @@ fzf_seleccionar_directorio() {
 ver_backups_existentes() {
     stk_limpiar
     mostrar_logo
-    pintar $CIAN "--- BACKUPS LOCALES EXISTENTES ---"
+    pintar "$CIAN" "--- BACKUPS LOCALES EXISTENTES ---"
 
     if [ ! -d "${DESTINO_DEF:-/var/backups/stk_backups}" ]; then
         stk_mostrar_error "No se encontró el directorio de backups (${DESTINO_DEF:-/var/backups/stk_backups})." "Presione Enter..."
@@ -2758,7 +2773,7 @@ ver_backups_existentes() {
 eliminar_backups() {
     stk_limpiar
     mostrar_logo
-    pintar $CIAN "--- ELIMINAR COPIAS DE SEGURIDAD ---"
+    pintar "$CIAN" "--- ELIMINAR COPIAS DE SEGURIDAD ---"
 
     local archivos
     archivos=$(find "${DESTINO_DEF:-/var/backups/stk_backups}" -type f -name "*.tar.gz" 2>/dev/null)
@@ -2775,10 +2790,10 @@ eliminar_backups() {
         read -r conf
         if [[ "$conf" == "s" || "$conf" == "S" ]]; then
             rm -f "$sel"
-            pintar $VERDE "✔ Archivo eliminado correctamente."
+            pintar "$VERDE" "✔ Archivo eliminado correctamente."
             registrar_log "$LOG_WARN" "Backup eliminado: $sel"
         else
-            pintar $AZUL "Operación cancelada."
+            pintar "$AZUL" "Operación cancelada."
         fi
         stk_volver_menu "Presione Enter..."
     fi
@@ -2787,7 +2802,7 @@ eliminar_backups() {
 restaurar_backup() {
     stk_limpiar
     mostrar_logo
-    pintar $CIAN "--- RESTAURAR COPIA DE SEGURIDAD ---"
+    pintar "$CIAN" "--- RESTAURAR COPIA DE SEGURIDAD ---"
 
     if [ ! -d "${DESTINO_DEF:-/var/backups/stk_backups}" ] || [ -z "$(find "${DESTINO_DEF:-/var/backups/stk_backups}" -name "*.tar.gz" 2>/dev/null)" ]; then
         stk_mostrar_error "No hay backups disponibles para restaurar." "Presione Enter..."
@@ -2824,15 +2839,15 @@ restaurar_backup() {
             printf "\r\e[K"
 
             if [ $EXIT_CODE -eq 0 ]; then
-                pintar $VERDE_BRILLANTE "✔ Backup restaurado con éxito en: $ruta_extraccion"
+                pintar "$VERDE_BRILLANTE" "✔ Backup restaurado con éxito en: $ruta_extraccion"
                 registrar_log "$LOG_INFO" "Backup restaurado: $seleccion en $ruta_extraccion"
             else
-                pintar $ROJO "❌ Error al restaurar:"
+                pintar "$ROJO" "❌ Error al restaurar:"
                 cat /tmp/stk_restore_err
                 registrar_log "$LOG_ERR" "Error al restaurar backup: $seleccion"
             fi
         else
-            pintar $AZUL "Operación cancelada."
+            pintar "$AZUL" "Operación cancelada."
         fi
         stk_volver_menu "Presione Enter..."
     fi
@@ -2844,7 +2859,7 @@ autocopy_atomatic() {
     while true; do
         stk_limpiar
         mostrar_logo
-        pintar $CIAN "--- RESPALDO LOCAL AUTOMÁTICO (PC) ---"
+        pintar "$CIAN" "--- RESPALDO LOCAL AUTOMÁTICO (PC) ---"
 
         local USUARIO_REAL=${SUDO_USER:-$USER}
         local opciones="1. 📁 Sistema (/etc)\n2. 👤 Usuario Actual (/home/$USUARIO_REAL)\n3. 🌐 Web (/var/www)\n4. 🔍 Explorar e Indicar Carpeta con FZF\n5. ↩ Volver"
@@ -2862,7 +2877,7 @@ autocopy_atomatic() {
         esac
 
         if [ -z "$ORIGEN" ] || [ ! -e "$ORIGEN" ]; then
-            pintar $ROJO "❌ Error: Ruta de origen inválida o no seleccionada."
+            pintar "$ROJO" "❌ Error: Ruta de origen inválida o no seleccionada."
             sleep 2; continue
         fi
 
@@ -2871,7 +2886,7 @@ autocopy_atomatic() {
         local RUTA_FINAL="${DESTINO_DEF:-/var/backups/stk_backups}/${SUBDIR:-"general"}"
 
         if ! mkdir -p "$RUTA_FINAL" 2>/dev/null; then
-            pintar $ROJO "❌ Error crítico: Sin permisos de escritura en $RUTA_FINAL"
+            pintar "$ROJO" "❌ Error crítico: Sin permisos de escritura en $RUTA_FINAL"
             registrar_log "$LOG_ERR" "Backup automático: sin permisos de escritura en $RUTA_FINAL"
             sleep 2; continue
         fi
@@ -2927,7 +2942,7 @@ autocopy_atomatic() {
             registrar_log "$LOG_INFO" "Backup Automático: $NOMBRE_ARCH en $RUTA_FINAL (Hash: $HASH)"
             rotar_backups "$RUTA_FINAL"
         else
-            pintar $ROJO "❌ Error al comprimir el respaldo:"
+            pintar "$ROJO" "❌ Error al comprimir el respaldo:"
             cat /tmp/stk_backup_err
             registrar_log "$LOG_ERR" "Error en tar al respaldar $ORIGEN"
         fi
@@ -2967,10 +2982,10 @@ ejecutar_sincronizacion_bash() {
     esac
 
     if [ $? -eq 0 ]; then
-        pintar $VERDE_BRILLANTE "\n✔ ¡Sincronización finalizada correctamente!"
+        pintar "$VERDE_BRILLANTE" "\n✔ ¡Sincronización finalizada correctamente!"
         registrar_log "$LOG_INFO" "COPY4ME ($modo): $origen -> $destino"
     else
-        pintar $ROJO "\n❌ Error durante la transferencia con rsync."
+        pintar "$ROJO" "\n❌ Error durante la transferencia con rsync."
         registrar_log "$LOG_ERR" "COPY4ME Falló: $origen -> $destino"
     fi
 }
@@ -2981,7 +2996,7 @@ copy4me_tui_main() {
     while true; do
         stk_limpiar
         mostrar_logo
-        pintar $CIAN "--- COPY4ME ENGINE TUI (RSYNC & PERFILES) ---"
+        pintar "$CIAN" "--- COPY4ME ENGINE TUI (RSYNC & PERFILES) ---"
 
         local menu_opts="1. 🚀 Realizar Sincronización / Respaldo\n2. 📂 Gestionar Perfiles Guardados\n3. 🔌 Escanear y Probar Unidades Externas/USB\n4. ↩ Volver"
         local sel
@@ -3020,7 +3035,7 @@ copy4me_tui_main() {
                 else
                     origen=$(fzf_seleccionar_directorio "/home/$USUARIO_REAL")
                     if [ -z "$origen" ] || [ ! -d "$origen" ]; then
-                        pintar $ROJO "❌ No se seleccionó una carpeta de origen válida."
+                        pintar "$ROJO" "❌ No se seleccionó una carpeta de origen válida."
                         sleep 2; continue
                     fi
                     nombre_perfil=$(basename "$origen")
@@ -3109,7 +3124,7 @@ copy4me_tui_main() {
             3)
                 stk_limpiar
                 mostrar_logo
-                pintar $CIAN "--- DISPOSITIVOS Y PUNTOS DE MONTAJE DETECTADOS ---"
+                pintar "$CIAN" "--- DISPOSITIVOS Y PUNTOS DE MONTAJE DETECTADOS ---"
                 lsblk -o NAME,SIZE,TYPE,MOUNTPOINT,TRAN | grep -v "^$"
                 echo -e "\n${AMARILLO}Rutas de almacenamiento externo detectadas:${RESET}"
                 obtener_puntos_montaje_externos
@@ -3126,7 +3141,7 @@ hacer_backup() {
     while true; do
         stk_limpiar
         mostrar_logo
-        pintar $CIAN "--- GESTIÓN INTEGRAL DE COPIAS DE SEGURIDAD ---"
+        pintar "$CIAN" "--- GESTIÓN INTEGRAL DE COPIAS DE SEGURIDAD ---"
 
         local opciones="1. 📁 Respaldo Local Automático (PC - Compressed .tar.gz)\n2. 🚀 COPY4ME TUI Engine (Rsync, USB y Perfiles)\n3. 📜 Ver Backups Locales Existentes\n4. 🗑️ Eliminar Backups Locales\n5. 🔄 Restaurar Backup Comprimido\n6. ↩ Volver al Menú Principal"
         local seleccion
@@ -3303,14 +3318,14 @@ if [ -f /etc/os-release ]; then
     OS_ID="${ID:-unknown}"
     OS_LIKE="${ID_LIKE:-unknown}"
 
-    if [ -n "$VERSION" ]; then
-        VERSION="$VERSION"
-    elif [ -n "$VERSION_ID" ]; then
-        VERSION="$VERSION_ID"
-    elif [[ "$OS_ID" == "arch" || "$OS_LIKE" == *"arch"* ]]; then
-        VERSION="Rolling Release"
-    else
-        VERSION="unknown"
+    if [ -z "${VERSION:-}" ]; then
+        if [ -n "${VERSION_ID:-}" ]; then
+            VERSION="$VERSION_ID"
+        elif [[ "$OS_ID" == "arch" || "$OS_LIKE" == *"arch"* ]]; then
+            VERSION="Rolling Release"
+        else
+            VERSION="unknown"
+        fi
     fi
 fi
 
@@ -3387,7 +3402,7 @@ if [ ${#missing_tools[@]} -gt 0 ]; then
                 fi
                 echo -e "${AMARILLO}🔄 Reinicia el sistema y vuelve a ejecutar STK.${RESET}"
                 registrar_log "$LOG_INFO" "Dependencias preparadas con rpm-ostree; reinicio pendiente."
-                read -p "Presiona Enter para salir..."
+                read -r -p "Presiona Enter para salir..."
                 exit 0
             fi
             echo -e "${ROJO}❌ Error crítico: fzf no se pudo instalar o no está en el PATH. Si lo has instalado con Git puede haber problemas con la ruta y el uso de sudo. Puedes instalarlo de forma automatica para solucionarlo y tener ambos sin problema.${RESET}"
@@ -3402,14 +3417,14 @@ if [ ${#missing_tools[@]} -gt 0 ]; then
             else
                 echo -e "${ROJO}⚠️ Advertencia: Aún faltan herramientas: ${missing_tools[*]}. El script podría fallar.${RESET}"
             fi
-            read -p "Presiona Enter para continuar de todos modos..."
+            read -r -p "Presiona Enter para continuar de todos modos..."
         else
             registrar_log "$LOG_INFO" "Todas las dependencias instaladas con éxito."
         fi
 
     elif [[ "$confirm" == "i" ]]; then
         mostrar_instrucciones
-        read -p "Presiona Enter para continuar una vez hayas instalado las herramientas..."
+        read -r -p "Presiona Enter para continuar una vez hayas instalado las herramientas..."
         check_dependencies
     fi
 fi
