@@ -248,6 +248,36 @@ stk_elegir_log() {
 }
 
 # --- SONDEO ÚNICO ---
+# Refresca SOLO el sondeo de fzf y sus capacidades asociadas.
+# Necesario cuando fzf se instala después de stk_caps_init (autoinstalador de
+# stk.sh): el sondeo inicial memoriza su ausencia y el menú se quedaría en
+# modo textual aunque fzf ya estuviera disponible.
+stk_caps_refrescar_fzf() {
+    STK_FZF_DISPONIBLE=false
+    STK_FZF_VERSION=""
+    STK_FZF_CON_SOCK=false
+    STK_FZF_FLAG_BORDER_LABEL=false
+    STK_CURL_UNIX=false
+
+    # Por si fzf acaba de instalarse: descartar caché de búsquedas del shell.
+    hash -r 2>/dev/null
+    command -v fzf >/dev/null 2>&1 || return 1
+
+    STK_FZF_DISPONIBLE=true
+    STK_FZF_VERSION=$(fzf --version 2>/dev/null | awk '{print $1}')
+    if fzf --help 2>/dev/null | grep -q -- '--border-label'; then
+        STK_FZF_FLAG_BORDER_LABEL=true
+    fi
+    if stk_curl_soporta_unix; then STK_CURL_UNIX=true; fi
+    if stk_version_ge "$STK_FZF_VERSION" 0.66.0 && [ "$STK_CURL_UNIX" = true ]; then
+        STK_FZF_CON_SOCK=true
+    elif [ -n "$STK_FZF_VERSION" ] && ! stk_version_ge "$STK_FZF_VERSION" 0.66.0; then
+        stk_avisar info fzf_header_plano \
+            "fzf $STK_FZF_VERSION: cabecera animada desactivada (los sockets UNIX requieren >= 0.66)."
+    fi
+    return 0
+}
+
 stk_caps_init() {
     [ "$STK_COMPAT_INICIALIZADA" = true ] && return 0
     STK_COMPAT_INICIALIZADA=true
@@ -260,20 +290,7 @@ stk_caps_init() {
         stk_avisar info sin_tty "Sin TTY: los menús pasarán a modo no interactivo."
     fi
 
-    if command -v fzf >/dev/null 2>&1; then
-        STK_FZF_DISPONIBLE=true
-        STK_FZF_VERSION=$(fzf --version 2>/dev/null | awk '{print $1}')
-        if fzf --help 2>/dev/null | grep -q -- '--border-label'; then
-            STK_FZF_FLAG_BORDER_LABEL=true
-        fi
-        if stk_curl_soporta_unix; then STK_CURL_UNIX=true; fi
-        if stk_version_ge "$STK_FZF_VERSION" 0.66.0 && [ "$STK_CURL_UNIX" = true ]; then
-            STK_FZF_CON_SOCK=true
-        elif [ -n "$STK_FZF_VERSION" ] && ! stk_version_ge "$STK_FZF_VERSION" 0.66.0; then
-            stk_avisar info fzf_header_plano \
-                "fzf $STK_FZF_VERSION: cabecera animada desactivada (los sockets UNIX requieren >= 0.66)."
-        fi
-    else
+    if ! stk_caps_refrescar_fzf; then
         stk_avisar warn fzf_ausente \
             "fzf no está en el PATH; los menús usarán el modo textual. Revisa el PATH bajo sudo (secure_path)."
     fi

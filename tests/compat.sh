@@ -147,6 +147,19 @@ echo "== 9. Helper pintar compartido =="
 salida=$(pintar '\033[32m' "OK")
 true_if '[[ "$salida" == *"OK"* ]]' "pintar disponible desde la librería (hard4me)"
 
+echo "== 10. Refresco de fzf tras el autoinstalador =="
+# Simula el arranque sin fzf (sondeo ya memorizado) y la instalación posterior.
+reset_caps
+STK_COMPAT_INICIALIZADA=true
+STK_FZF_DISPONIBLE=false
+export STK_TEST_FZF_VERSION="0.75.0"
+export STK_TEST_FZF_HELP="--ansi --listen --border-label --header-first --height --color"
+PATH="$STUB_DIR:$PATH" stk_caps_refrescar_fzf
+true_if '[ "$STK_FZF_DISPONIBLE" = true ]'   "refresco detecta fzf recien instalado"
+true_if '[ "$STK_FZF_VERSION" = "0.75.0" ]'  "refresco actualiza la version de fzf"
+true_if '[ "$STK_FZF_FLAG_BORDER_LABEL" = true ]' "refresco detecta --border-label"
+unset STK_TEST_FZF_VERSION STK_TEST_FZF_HELP
+
 echo
 printf 'Resultado: %d PASS, %d FAIL\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

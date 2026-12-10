@@ -3429,6 +3429,10 @@ if [ ${#missing_tools[@]} -gt 0 ]; then
     fi
 fi
 
+# El sondeo inicial se hizo antes de instalar dependencias. Si fzf acaba de
+# instalarse, refrescar sus capacidades evita que el menú caiga a modo textual.
+stk_caps_refrescar_fzf
+
 # Dashboard del menú principal: config/caché en stk_dashboard_lib.sh.
 # Datos de sistema (HOST/SO/KERNEL) los define stk_ui_lib.sh; se reutilizan aquí.
 
