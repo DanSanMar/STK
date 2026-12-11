@@ -241,5 +241,109 @@ chmod +x "$STUB/ufw"
 if comprobar_firewall; then rc=0; else rc=1; fi
 check "ufw activo" "$rc" "0"
 
+printf '=== install_tools (ruta tradicional, con stubs) ===\n'
+LOG_FILE="$TMP_TEST/test.log"
+: > "$LOG_FILE"
+INSTLOG="$TMP_TEST/install.log"
+: > "$INSTLOG"
+export INSTLOG
+
+# Stub apt: registra invocaciones; falla solo en paquetes cuyo nombre contenga "FAILPKG"
+cat > "$STUB/apt" <<SH
+#!/bin/sh
+echo "apt \$*" >> "$INSTLOG"
+for a in "\$@"; do
+    case "\$a" in *FAILPKG*) exit 1 ;; esac
+done
+exit 0
+SH
+# Stub dnf/zypper/systemctl básicos
+for cmd in dnf zypper systemctl; do
+    cat > "$STUB/$cmd" <<SH
+#!/bin/sh
+echo "$cmd \$*" >> "$INSTLOG"
+exit 0
+SH
+done
+# pacman: registra y falla solo en FAILPKG
+cat > "$STUB/pacman" <<SH
+#!/bin/sh
+echo "pacman \$*" >> "$INSTLOG"
+for a in "\$@"; do
+    case "\$a" in *FAILPKG*) exit 1 ;; esac
+done
+exit 0
+SH
+chmod +x "$STUB/apt" "$STUB/dnf" "$STUB/pacman" "$STUB/zypper" "$STUB/systemctl"
+
+# Caso 1: apt éxito (incluye mapeo host->bind9-dnsutils y activación cron)
+Package=apt; IMMUTABLE=false
+: > "$INSTLOG"
+if install_tools fzf host crontab >/dev/null 2>&1; then rc=0; else rc=1; fi
+check "apt exito rc" "$rc" "0"
+grep -q "apt update -y" "$INSTLOG" && v=si || v=no; check "apt refresca repos" "$v" "si"
+grep -q "apt install -y fzf" "$INSTLOG" && v=si || v=no; check "apt instala fzf" "$v" "si"
+grep -q "apt install -y bind9-dnsutils" "$INSTLOG" && v=si || v=no; check "apt mapea host->bind9-dnsutils" "$v" "si"
+grep -q "apt install -y cron" "$INSTLOG" && v=si || v=no; check "apt instala cron" "$v" "si"
+grep -q "systemctl enable --now cron" "$INSTLOG" && v=si || v=no; check "apt habilita cron" "$v" "si"
+
+# Caso 2: falla un paquete pero se intentan todos; rc=1
+Package=apt; IMMUTABLE=false
+: > "$INSTLOG"
+# FAILPKG se pasa como nombre de herramienta; get_package_name lo devuelve tal cual
+if install_tools fzf FAILPKG jq >/dev/null 2>&1; then rc=0; else rc=1; fi
+check "fallo parcial rc=1" "$rc" "1"
+grep -q "apt install -y fzf" "$INSTLOG" && v=si || v=no; check "falla parcial: intento fzf" "$v" "si"
+grep -q "apt install -y FAILPKG" "$INSTLOG" && v=si || v=no; check "falla parcial: intento FAILPKG" "$v" "si"
+grep -q "apt install -y jq" "$INSTLOG" && v=si || v=no; check "falla parcial: intento jq (continua)" "$v" "si"
+
+# Caso 3: refresh falla pero paquetes se instalan -> rc=0 (aviso, no aborta)
+cat > "$STUB/apt" <<SH
+#!/bin/sh
+echo "apt \$*" >> "$INSTLOG"
+if [ "\$1" = "update" ]; then exit 1; fi
+for a in "\$@"; do
+    case "\$a" in *FAILPKG*) exit 1 ;; esac
+done
+exit 0
+SH
+chmod +x "$STUB/apt"
+Package=apt; IMMUTABLE=false
+: > "$INSTLOG"
+if install_tools fzf >/dev/null 2>&1; then rc=0; else rc=1; fi
+check "refresh falla pero instala rc=0" "$rc" "0"
+grep -q "apt install -y fzf" "$INSTLOG" && v=si || v=no; check "refresh falla pero intenta instalar" "$v" "si"
+
+# Caso 4: pacman éxito + mapeo js->js128
+cat > "$STUB/pacman" <<SH
+#!/bin/sh
+echo "pacman \$*" >> "$INSTLOG"
+exit 0
+SH
+chmod +x "$STUB/pacman"
+Package=pacman; IMMUTABLE=false
+: > "$INSTLOG"
+if install_tools js crontab >/dev/null 2>&1; then rc=0; else rc=1; fi
+check "pacman exito rc" "$rc" "0"
+grep -q "pacman -Sy" "$INSTLOG" && v=si || v=no; check "pacman refresca" "$v" "si"
+grep -q "pacman -S --noconfirm js128" "$INSTLOG" && v=si || v=no; check "pacman mapea js->js128" "$v" "si"
+grep -q "pacman -S --noconfirm cronie" "$INSTLOG" && v=si || v=no; check "pacman mapea crontab->cronie" "$v" "si"
+grep -q "systemctl enable --now cronie" "$INSTLOG" && v=si || v=no; check "pacman habilita cronie" "$v" "si"
+
+# Caso 5: dnf/zypper mapeo básico
+Package=dnf; IMMUTABLE=false
+: > "$INSTLOG"
+if install_tools host >/dev/null 2>&1; then rc=0; else rc=1; fi
+check "dnf exito rc" "$rc" "0"
+grep -q "dnf makecache" "$INSTLOG" && v=si || v=no; check "dnf refresca" "$v" "si"
+grep -q "dnf install -y bind-utils" "$INSTLOG" && v=si || v=no; check "dnf mapea host->bind-utils" "$v" "si"
+
+Package=zypper; IMMUTABLE=false
+: > "$INSTLOG"
+if install_tools xsltproc >/dev/null 2>&1; then rc=0; else rc=1; fi
+check "zypper exito rc" "$rc" "0"
+grep -q "zypper refresh" "$INSTLOG" && v=si || v=no; check "zypper refresca" "$v" "si"
+grep -q "zypper install -y libxslt-tools" "$INSTLOG" && v=si || v=no; check "zypper mapea xsltproc->libxslt-tools" "$v" "si"
+
 printf '\nResultado: %s PASS, %s FAIL\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
