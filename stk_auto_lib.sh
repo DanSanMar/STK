@@ -1069,9 +1069,20 @@ stk_extraer_paquetes_log() {
                 fi
                 ;;
             flatpak)
-                if [[ "$linea" =~ ^[[:space:]]*(Updating|Installing|Actualizando|Instalando)([[:space:]]+[0-9]+/[0-9]+:?)?[[:space:]]+([^[:space:]]+) ]]; then
+                # Salida clásica / --noninteractive: "Updating <id>/arch/rama ...".
+                # El contador "1/2:" obliga a llevar ':' para no confundirlo con
+                # las líneas de progreso "Updating 1/9" de flatpak >= 1.17.
+                if [[ "$linea" =~ ^[[:space:]]*(Updating|Installing|Actualizando|Instalando)([[:space:]]+[0-9]+/[0-9]+:)?[[:space:]]+([^[:space:]]+) ]]; then
                     nombre="${BASH_REMATCH[3]}"
                     nombre="${nombre%%/*}"   # ref: id/arch/rama -> id
+                    # Un ID de app flatpak siempre tiene al menos un punto
+                    # (org.foo.App). Los contadores sueltos ("1/9") no lo tienen.
+                    [[ "$nombre" == *.* ]] || nombre=""
+                fi
+                # Tabla "fancy" de flatpak >= 1.17: "  1.  org.foo.App  x86_64 ...".
+                if [ -z "$nombre" ] && [[ "$linea" =~ ^[[:space:]]*[0-9]+[.][[:space:]]+([^[:space:]]+) ]]; then
+                    nombre="${BASH_REMATCH[1]}"
+                    [[ "$nombre" == *.* ]] || nombre=""
                 fi
                 ;;
             *) return 0 ;;

@@ -298,6 +298,22 @@ EOF
 stk_extraer_paquetes_log flatpak "$TMP_TEST/flatpak_es.log"
 check "flatpak con contador" "${STK_PKGS_ACT[*]}" "org.mozilla.firefox org.gnome.gedit"
 
+# flatpak >= 1.17 imprime "Updating 1/N:" sueltos y una tabla con los IDs.
+cat > "$TMP_TEST/flatpak_fancy.log" <<'EOF'
+Looking for updates…
+Updating 1/9:
+Updating 2/9:
+Updating 3/9:
+
+        ID                          Arch    Branch    Op   Remote    Download
+ 1.     org.mozilla.firefox          x86_64  stable    u    flathub
+ 2.     org.gnome.gedit              x86_64  stable    u    flathub
+ 3.     com.spotify.Client           x86_64  stable    u    flathub
+EOF
+stk_extraer_paquetes_log flatpak "$TMP_TEST/flatpak_fancy.log"
+check "flatpak tabla fancy (sin contadores)" \
+    "${STK_PKGS_ACT[*]}" "org.mozilla.firefox org.gnome.gedit com.spotify.Client"
+
 stk_log_tiene_cambios "$TMP_TEST/pacman_es.log" && v=si || v=no
 check "detecta cambios mencionados en el log" "$v" "si"
 stk_log_tiene_cambios "$TMP_TEST/vacio.log" && v=si || v=no
