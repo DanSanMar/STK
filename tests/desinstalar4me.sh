@@ -234,6 +234,57 @@ herramienta_en_path() {
     command -v "$tool" &>/dev/null
 }
 
+# Devuelve el paquete real a gestionar para una herramienta.
+# Prioridad: paquete mapeado si esta instalado; si no, paquete propietario
+# del binario real (cubre casos como curl-minimal en Fedora).
+paquete_real_de_herramienta() {
+    local tool="$1" pkg="$2" ruta real
+    if paquete_instalado "$pkg"; then
+        printf '%s' "$pkg"
+        return 0
+    fi
+
+    ruta=""
+    if [ "$tool" = "js" ]; then
+        ruta=$(command -v "${MOTOR_JS:-}" 2>/dev/null || true)
+        if [ -z "$ruta" ]; then
+            local exe
+            for exe in js js128 js115 qjs gjs node nodejs; do
+                ruta=$(command -v "$exe" 2>/dev/null || true)
+                [ -n "$ruta" ] && break
+            done
+        fi
+    else
+        ruta=$(command -v "$tool" 2>/dev/null || true)
+    fi
+
+    if [ -n "$ruta" ]; then
+        case "$Package" in
+            dnf|zypper)
+                real=$(LC_ALL=C rpm -qf --qf '%{NAME}\n' "$ruta" 2>/dev/null | head -n1)
+                ;;
+            apt)
+                real=$(LC_ALL=C dpkg-query -S "$ruta" 2>/dev/null | head -n1 | sed 's/:.*$//')
+                ;;
+            pacman)
+                real=$(LC_ALL=C pacman -Qoq "$ruta" 2>/dev/null | head -n1)
+                ;;
+            *)
+                real=""
+                ;;
+        esac
+        case "$real" in
+            ''|'no package'* ) real="" ;;
+        esac
+        if [ -n "$real" ]; then
+            printf '%s' "$real"
+            return 0
+        fi
+    fi
+
+    printf '%s' "$pkg"
+}
+
 # Dependencias inversas instaladas de un paquete. Devuelve una por linea.
 dependencias_inversas() {
     local pkg="$1" cap
@@ -261,7 +312,13 @@ dependencias_inversas() {
                     [ -n "$cap" ] || continue
                     LC_ALL=C rpm -q --whatrequires "$cap" --qf '%{NAME}\n' 2>/dev/null
                 done < <(LC_ALL=C rpm -q --provides "$pkg" 2>/dev/null | awk '{print $1}' | head -20)
-            } | grep -v -x -e '' -e 'no package requires' -e "$pkg" \
+                # rpm escribe un mensaje ("no package requires <cap>",
+                # traducido segun el locale) cuando una capacidad no tiene
+                # dependientes. Los nombres de paquete nunca llevan espacios,
+                # asi que cualquier linea con espacios es un mensaje y no una
+                # dependencia inversa.
+            } | grep -v '[[:space:]]' \
+              | grep -v -x -e '' -e "$pkg" \
               | sort -u
             ;;
     esac
@@ -309,7 +366,7 @@ construir_plan() {
     esac
 
     for t in "${HERRAMIENTAS_OBJETIVO[@]}"; do
-        agregar_paquete "$(get_package_name "$t")"
+        agregar_paquete "$(paquete_real_de_herramienta "$t" "$(get_package_name "$t")")"
     done
 
     # Deduplicar los paquetes pasados a mano contra los ya resueltos.
@@ -430,8 +487,8 @@ mostrar_estado() {
     printf ' %bSistema:%b %s\n' "$CIAN" "$RESET" "$OS_NOMBRE"
     printf ' %bGestor:%b  %s\n\n' "$CIAN" "$RESET" "$Package"
 
-    printf ' %b%-12s %-16s %-19s %-18s%b\n' "$BLANCO" "HERRAMIENTA" "PAQUETE" "COMANDO" "PAQUETE" "$RESET"
-    pintar "$GRIS" " ------------------------------------------------------------------"
+    printf ' %b%-12s %-24s %-19s %-18s%b\n' "$BLANCO" "HERRAMIENTA" "PAQUETE" "COMANDO" "PAQUETE" "$RESET"
+    pintar "$GRIS" " ---------------------------------------------------------------------------"
 
     for t in "${dependencies[@]}"; do
         p=$(get_package_name "$t")
@@ -446,15 +503,19 @@ mostrar_estado() {
             marca="FALTA"
         fi
 
+        p_real=$(paquete_real_de_herramienta "$t" "$p")
+        p_mostrar="$p"
+        [ "$p_real" != "$p" ] && p_mostrar="$p_real ($p)"
+
         if [ "$Package" = "unknown" ]; then
             estado_pkg="${GRIS}?${RESET}"
-        elif paquete_instalado "$p"; then
+        elif paquete_instalado "$p_real"; then
             estado_pkg="${VERDE}instalado${RESET}"
         else
             estado_pkg="${GRIS}ausente${RESET}"
         fi
 
-        printf ' %-12s %-16s %-19b %-18b [%s]\n' "$t" "$p" "$presente" "$estado_pkg" "$marca"
+        printf ' %-12s %-24s %-19b %-18b [%s]\n' "$t" "$p_mostrar" "$presente" "$estado_pkg" "$marca"
     done
 
     echo ""
