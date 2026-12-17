@@ -100,14 +100,41 @@ log_error()   { pintar "$ROJO_BRILLANTE" "[x] $*"; }
 
 pause_enter() { stk_volver_menu "Presione Enter para continuar..."; }
 
-# Selector único de STK: estilo "simple" para listas y menús cortos.
-fzf_pick() {
-    # Uso: fzf_pick "prompt" "header" [altura] (la altura la decide STK)
-    stk_fzf simple "$1" "${2:-}"
+# Selector único de STK. Las opciones se pasan como argumentos (no por
+# stdin) para que la selección se lea en el proceso principal: dentro de
+# $(...) los traps están reseteados y Ctrl+C se quedaba "comido" por fzf.
+SELECCION=""
+FZF_CTRLC_FLAG="${TMPDIR:-/tmp}/localnmap4me_ctrlc_${UID:-0}_$$.flag"
+
+elegir() {
+    local prompt="$1" header="${2:-}" salida rc bind
+    shift 2
+    rm -f "$FZF_CTRLC_FLAG"
+    # Ctrl+C deja una marca antes de abortar; ESC no la deja. Así se pueden
+    # distinguir ambas cancelaciones aunque fzf devuelva 130 en los dos casos.
+    bind="ctrl-c:execute(touch $(printf '%q' "$FZF_CTRLC_FLAG"))+abort"
+    if salida=$(printf '%s\n' "$@" | stk_fzf_ejecutar "$prompt" "$header" "System Tool Kit" \
+        --ansi --height=15 --reverse --border=rounded \
+        --prompt="➤ $prompt: " --color="$FZF_COLORES" --bind="$bind"); then rc=0; else rc=$?; fi
+    SELECCION="$salida"
+    if [ -f "$FZF_CTRLC_FLAG" ]; then
+        rm -f "$FZF_CTRLC_FLAG"
+        return 130
+    fi
+    rm -f "$FZF_CTRLC_FLAG"
+    # ESC también da 130 en fzf, pero sin marca: es cancelación normal.
+    [ "$rc" -eq 130 ] && return 1
+    [ "$rc" -ne 0 ] && return 1
+    return 0
 }
-fzf_menu() {
-    # Lee opciones por stdin
-    stk_fzf simple "$1" "${2:-}"
+
+# Tras elegir: Ctrl+C sale del módulo con 130; ESC/vacío devuelve 1 al caller.
+sin_seleccion() {
+    local rc="${1:-0}"
+    [ "$rc" -eq 130 ] && salir 130
+    [ "$rc" -ne 0 ] && return 0
+    [ -z "$SELECCION" ] && return 0
+    return 1
 }
 
 # Dashboard propio para la cabecera de los menús FZF del módulo.
@@ -117,7 +144,7 @@ stk_dash_localnmap4me() {
         veredicto=$(sed -n 's/^VALORACIÓN GENERAL: //p' "$LAST_SUMMARY_FILE" | head -n 1)
     fi
     echo -e "  ${AMARILLO}Objetivo:${RESET} ${AZUL}${LAST_TARGET:-N/D}${RESET}  ${AMARILLO}Escan:${RESET} ${AZUL}${LAST_SCAN_NAME:-N/D}${RESET}  ${AMARILLO}Veredicto:${RESET} ${AZUL}${veredicto:-N/D}${RESET}"
-    echo -e "  \e[2m↑↓ mover  Enter ok  Esc volver\e[0m"
+    echo -e "  ${GRIS_CLARO}↑↓ mover  Enter ok  Esc volver${RESET}"
 }
 
 mostrar_banner() {
@@ -134,9 +161,10 @@ mostrar_banner() {
 }
 
 confirmar_fzf() {
-    local prompt="${1:-¿Confirmar?}" choice
-    choice=$(printf "1. Sí\n2. No" | stk_fzf simple "$prompt" "Selecciona una opción") || return 1
-    [[ "${choice%%.*}" == "1" ]]
+    local prompt="${1:-¿Confirmar?}" rc
+    if elegir "$prompt" "Selecciona una opción" "1. Sí" "2. No"; then rc=0; else rc=$?; fi
+    sin_seleccion "$rc" && return 1
+    [[ "${SELECCION%%.*}" == "1" ]]
 }
 
 mostrar_ayuda() {
@@ -197,6 +225,7 @@ cleanup() {
     if [ -n "${WORKDIR:-}" ] && [ -d "$WORKDIR" ]; then
         rm -rf -- "$WORKDIR" 2>/dev/null || true
     fi
+    rm -f -- "${FZF_CTRLC_FLAG:-}" 2>/dev/null || true
     return 0
 }
 # trap se configura en main() para no afectar al source
@@ -316,14 +345,14 @@ instalar_dependencias() {
     local rc=0 fallos=0
     for p in "${paquetes[@]}"; do
         log_info "Instalando paquete: $p"
+        rc=0
         case "$Package" in
-            apt)    apt install -y "$p" ;;
-            dnf)    dnf install -y "$p" ;;
-            pacman) pacman -S --noconfirm "$p" ;;
-            zypper) zypper install -y "$p" ;;
+            apt)    apt install -y "$p" || rc=$? ;;
+            dnf)    dnf install -y "$p" || rc=$? ;;
+            pacman) pacman -S --noconfirm "$p" || rc=$? ;;
+            zypper) zypper install -y "$p" || rc=$? ;;
             *)      log_error "Gestor no soportado: $Package"; return 1 ;;
         esac
-        rc=$?
         if [ "$rc" -ne 0 ]; then
             log_error "No se pudo instalar: $p (rc=$rc)"
             registrar_log "$LOG_ERR" "Fallo al instalar paquete: $p (rc=$rc, gestor=$Package)"
@@ -408,8 +437,17 @@ detectar_red() {
             INTERFAZ=$(ip -o link show up | awk -F': ' '$2 != "lo" {print $2; exit}')
         fi
     else
-        local choice
-        choice=$(ip -o -4 addr show up | awk '$2 != "lo" {print $2 " | " $4}' | fzf_menu "Interfaz > " "Selecciona la interfaz de red a auditar" "40%") || true
+        local choice rc
+        local -a ifaces=()
+        mapfile -t ifaces < <(ip -o -4 addr show up 2>/dev/null | awk '$2 != "lo" {print $2 " | " $4}')
+        if [ ${#ifaces[@]} -gt 0 ]; then
+            if elegir "Interfaz" "Selecciona la interfaz de red a auditar" "${ifaces[@]}"; then rc=0; else rc=$?; fi
+            choice=$SELECCION
+        else
+            rc=1
+            choice=""
+        fi
+        sin_seleccion "$rc" && choice=""
         if [[ -n "$choice" ]]; then
             INTERFAZ=$(echo "$choice" | awk -F'|' '{print $1}' | tr -d ' ')
         else
@@ -520,7 +558,7 @@ escanear_red_arp() {
 
 # Menú accionable tras el descubrimiento: pasa de sugerencia a acción real.
 menu_despues_descubrimiento() {
-    local choice router_op
+    local choice router_op rc
     if [ -n "${GATEWAY:-}" ]; then
         router_op="1. Auditar mi router ($GATEWAY)"
     else
@@ -528,12 +566,13 @@ menu_despues_descubrimiento() {
     fi
 
     while true; do
-        choice=$(printf "%s\n" \
+        if elegir "Qué hacer ahora" "Descubrimiento terminado | $(contar_hosts) hosts | gateway: ${GATEWAY:-n/d}" \
             "$router_op" \
             "2. Chequeo rápido recomendado (router o dispositivo)" \
             "3. Elegir un dispositivo y auditarlo" \
-            "4. ↩ Volver" \
-            | fzf_menu "Qué hacer ahora" "Descubrimiento terminado | $(contar_hosts) hosts | gateway: ${GATEWAY:-n/d}") || true
+            "4. ↩ Volver"; then rc=0; else rc=$?; fi
+        sin_seleccion "$rc" && return
+        choice=$SELECCION
         if stk_fzf_cancelado 0 "$choice"; then return; fi
 
         case "${choice%%.*}" in
@@ -615,8 +654,12 @@ seleccionar_host_fzf() {
         printf "%-15s | %-17s | %-22s | %s %s\n" "$ip" "$mac" "${vendor:0:22}" "$tipo" "$tag"
     done < "$HOSTS_FILE")
 
-    local seleccion
-    seleccion=$(echo "$lista" | fzf_menu "Host > " "Selecciona un dispositivo a auditar (ESC para volver) | gateway: ${GATEWAY:-n/d}" "65%") || true
+    local seleccion rc
+    local -a opciones=()
+    mapfile -t opciones <<< "$lista"
+    if elegir "Host" "Selecciona un dispositivo a auditar (ESC para volver) | gateway: ${GATEWAY:-n/d}" "${opciones[@]}"; then rc=0; else rc=$?; fi
+    sin_seleccion "$rc" && return 1
+    seleccion=$SELECCION
     if [[ -z "$seleccion" ]]; then
         return 1
     fi
@@ -754,13 +797,14 @@ scan_rapido_seguridad() {
 scan_servicios() {
     preparar_resultado "Servicios expuestos (puertos y versiones)"
     banner_scan "$LAST_SCAN_NAME" "Lista puertos abiertos y versiones de servicios para saber qué está expuesto."
-    local modo
-    modo=$(printf "%s\n" \
+    local modo rc
+    if elegir "Alcance puertos" "Elige el alcance del escaneo" \
         "1. Top 100 puertos (rápido)" \
         "2. Top 1000 puertos (más completo)" \
         "3. Todos los puertos TCP (-p-) (lento)" \
-        "4. ↩ Volver" \
-        | fzf_menu "Alcance puertos" "Elige el alcance del escaneo") || true
+        "4. ↩ Volver"; then rc=0; else rc=$?; fi
+    sin_seleccion "$rc" && return 1
+    modo=$SELECCION
     if stk_fzf_cancelado 0 "$modo"; then return 1; fi
     case "${modo%%.*}" in
         2) run_nmap "Servicios/versiones (top 1000)" -Pn -sS -sV -T4 --top-ports 1000 --host-timeout 10m ;;
@@ -1089,12 +1133,16 @@ guardar_reporte() {
     local txt="$DESKTOP_PATH/${base_name}.txt"
     local md="$DESKTOP_PATH/${base_name}.md"
 
-    local choice guardar_md=false
-    choice=$(printf "%s\n" \
+    local choice guardar_md=false rc
+    if elegir "Guardar reporte" "El informe se guardará en: $DESKTOP_PATH" \
         "1. Guardar TXT (recomendado)" \
         "2. Guardar TXT + Markdown" \
-        "3. ↩ No guardar" \
-        | fzf_menu "Guardar reporte" "El informe se guardará en: $DESKTOP_PATH") || true
+        "3. ↩ No guardar"; then rc=0; else rc=$?; fi
+    if sin_seleccion "$rc"; then
+        log_info "No se guardó el reporte."
+        return 0
+    fi
+    choice=$SELECCION
     if stk_fzf_cancelado 0 "$choice"; then
         log_info "No se guardó el reporte."
         return 0
@@ -1233,14 +1281,15 @@ post_scan_menu() {
     mostrar_resumen_pantalla || true
 
     while true; do
-        local choice
-        choice=$(printf "%s\n" \
+        local choice rc
+        if elegir "Siguiente paso" "Objetivo: ${TARGET_IP:-n/d} | Escaneo: ${LAST_SCAN_NAME:-n/d}" \
             "1. Ver resumen otra vez" \
             "2. Ver salida técnica (nmap)" \
             "3. Guardar informe (TXT/Markdown)" \
             "4. Hacer otro escaneo a este dispositivo" \
-            "5. ↩ Volver al menú principal" \
-            | fzf_menu "Siguiente paso" "Objetivo: ${TARGET_IP:-n/d} | Escaneo: ${LAST_SCAN_NAME:-n/d}") || true
+            "5. ↩ Volver al menú principal"; then rc=0; else rc=$?; fi
+        sin_seleccion "$rc" && return
+        choice=$SELECCION
         if stk_fzf_cancelado 0 "$choice"; then return; fi
         case "${choice%%.*}" in
             1) mostrar_resumen_pantalla || true ;;
@@ -1266,8 +1315,8 @@ menu_auditoria_dispositivo() {
         echo -e "${GRIS_CLARO}MAC:${RESET} ${TARGET_MAC:-n/d}  ${GRIS_CLARO}Fabricante:${RESET} ${TARGET_VENDOR:-n/d}"
         echo ""
 
-        local choice
-        choice=$(printf "%s\n" \
+        local choice rc
+        if elegir "Auditoría" "Objetivo: ${TARGET_IP} | Elige qué revisar" \
             "1. Identificación rápida (¿qué dispositivo es?)" \
             "2. Chequeo rápido de seguridad (recomendado)" \
             "3. Servicios expuestos (puertos y versiones)" \
@@ -1275,8 +1324,9 @@ menu_auditoria_dispositivo() {
             "5. Revisión TLS/SSL (cifrados débiles)" \
             "6. Auditoría completa (más lenta, no destructiva)" \
             "7. Cambiar dispositivo" \
-            "8. ↩ Volver" \
-            | fzf_menu "Auditoría" "Objetivo: ${TARGET_IP} | Elige qué revisar") || true
+            "8. ↩ Volver"; then rc=0; else rc=$?; fi
+        sin_seleccion "$rc" && return
+        choice=$SELECCION
         if stk_fzf_cancelado 0 "$choice"; then return; fi
 
         case "${choice%%.*}" in
@@ -1293,12 +1343,13 @@ menu_auditoria_dispositivo() {
 }
 
 flujo_chequeo_rapido() {
-    local choice
-    choice=$(printf "%s\n" \
+    local choice rc
+    if elegir "Chequeo rápido" "¿Qué quieres revisar primero?" \
         "1. Router / puerta de enlace (recomendado)" \
         "2. Elegir un dispositivo de la lista" \
-        "3. ↩ Volver" \
-        | fzf_menu "Chequeo rápido" "¿Qué quieres revisar primero?") || true
+        "3. ↩ Volver"; then rc=0; else rc=$?; fi
+    sin_seleccion "$rc" && return
+    choice=$SELECCION
     if stk_fzf_cancelado 0 "$choice"; then return; fi
     case "${choice%%.*}" in
         1)
@@ -1318,13 +1369,14 @@ flujo_chequeo_rapido() {
 
 flujo_auditar_router() {
     if seleccionar_gateway_como_objetivo; then
-        local choice
-        choice=$(printf "%s\n" \
+        local choice rc
+        if elegir "Router ${GATEWAY}" "Elige acción para el gateway" \
             "1. Auditoría de router (perfil específico)" \
             "2. Chequeo rápido de seguridad" \
             "3. Identificación rápida" \
-            "4. ↩ Volver" \
-            | fzf_menu "Router ${GATEWAY}" "Elige acción para el gateway") || true
+            "4. ↩ Volver"; then rc=0; else rc=$?; fi
+        sin_seleccion "$rc" && return
+        choice=$SELECCION
         if stk_fzf_cancelado 0 "$choice"; then return; fi
         case "${choice%%.*}" in
             1) scan_router; post_scan_menu ;;
@@ -1337,8 +1389,8 @@ flujo_auditar_router() {
 menu_principal() {
     while true; do
         mostrar_banner
-        local choice
-        choice=$(printf "%s\n" \
+        local choice rc
+        if elegir "localnmap4me" "Elige una acción. Al terminar verás un resumen claro." \
             "1. Escanear / redescubrir dispositivos en mi red" \
             "2. Chequeo rápido recomendado (empieza por aquí)" \
             "3. Auditar mi router (puerta de enlace)" \
@@ -1346,8 +1398,9 @@ menu_principal() {
             "5. Ver último resumen (hallazgos explicados)" \
             "6. Guardar último informe (TXT/MD)" \
             "7. Ayuda (qué significa cada resultado)" \
-            "8. ↩ Volver" \
-            | fzf_menu "localnmap4me" "Elige una acción. Al terminar verás un resumen claro.") || true
+            "8. ↩ Volver"; then rc=0; else rc=$?; fi
+        if sin_seleccion "$rc"; then continue; fi
+        choice=$SELECCION
         [ -z "$choice" ] && continue
 
         case "${choice%%.*}" in
