@@ -16,8 +16,8 @@ menu_informacion() {
                     printf "\033[33mIncluye:\033[0m\n"
                     printf "  • IP, gateway, DNS y estado de Internet\n"
                     printf "  • Detalle por interfaz (RX/TX, Wi-Fi)\n"
-                    printf "  • Inventario de dispositivos y puertos (LOCALSCAN4ME)\n\n"
-                    printf "\033[32mUso:\033[0m Diagnóstico rápido de conectividad y exposición.\n"
+                    printf "  • Inventario de dispositivos y red (LOCALSCAN4ME)\n\n"
+                    printf "\033[32mUso:\033[0m Diagnóstico rápido de conectividad e inventario de red.\n"
                     ;;
                 2)
                     printf "\033[1;36m⚙️ ESTADO DE SERVICIOS Y TAREAS\033[0m\n\n"
@@ -104,17 +104,18 @@ menu_informacion() {
                                 printf "  • Detalle por interfaz (RX/TX, Wi-Fi)\n"
                                 ;;
                             2)
-                                printf "\033[1;36m🔎 LOCALSCAN4ME\033[0m\n\n"
-                                printf "Escaneo de red local y puertos.\n\n"
+                                printf "\033[1;36m🖧 LOCALSCAN4ME · LOCAL NETWORK DASHBOARD\033[0m\n\n"
+                                printf "Dashboard avanzado de la red local (solo lectura).\n\n"
                                 printf "\033[33mMuestra:\033[0m\n"
-                                printf "  • Dispositivos en la red local\n"
-                                printf "  • Puertos abiertos/servicios detectados\n"
+                                printf "  • Interfaces, gateway, DNS y tráfico RX/TX\n"
+                                printf "  • Inventario de hosts con MAC y fabricante\n"
+                                printf "  • Resumen por red, fabricantes y topología\n"
                                 ;;
                             3)
                                 printf "\033[1;36m↩ VOLVER\033[0m\n\nRegresa a Información.\n"
                                 ;;
                         esac'
-                    red_accion=$(echo -e "1. 🌐 Información de red\n2. 🔎 Escaneo de red y puertos (LOCALSCAN4ME)\n3. ↩ Volver" | \
+                    red_accion=$(echo -e "1. 🌐 Información de red\n2. 🖧 Local Network Dashboard (LOCALSCAN4ME)\n3. ↩ Volver" | \
                         stk_fzf preview "Seleccione" "REDES Y PUERTOS" "$preview_red")
                     if [[ $? -ne 0 || "$red_accion" == *"Volver"* ]]; then break; fi
                     case ${red_accion%%.*} in
@@ -158,6 +159,16 @@ menu_seguridad() {
                     printf "\033[32mResultado:\033[0m Puntuación y sugerencias de acción.\n"
                     ;;
                 3)
+                    printf "\033[1;36m🔎 AUDITORÍA DE RED CON NMAP\033[0m\n\n"
+                    printf "Local Nmap Audit (LOCALNMAP4ME): auditoría de seguridad de la red local.\n\n"
+                    printf "\033[33mComprueba:\033[0m\n"
+                    printf "  • Dispositivos y router/gateway de la red\n"
+                    printf "  • Puertos y servicios expuestos (perfiles Nmap)\n"
+                    printf "  • Telnet, FTP, RDP, VNC, UPnP, TR-069 y TLS débil\n"
+                    printf "\033[32mResultado:\033[0m resumen claro (ALTO/MEDIO/INFO) e informe TXT/MD.\n"
+                    printf "\033[31mAviso:\033[0m solo en redes propias o autorizadas. nmap se instala bajo pregunta.\n"
+                    ;;
+                4)
                     printf "\033[1;36m🔥 GESTOR DE FIREWALL UFW\033[0m\n\n"
                     printf "Control del cortafuegos (STOP4ME).\n\n"
                     printf "\033[33mPermite:\033[0m\n"
@@ -165,18 +176,19 @@ menu_seguridad() {
                     printf "  • Gestionar puertos y perfiles\n"
                     printf "  • Detectar tráfico sospechoso\n"
                     ;;
-                4)
+                5)
                     printf "\033[1;36m↩ VOLVER\033[0m\n\n"
                     printf "Regresa al menú principal.\n"
                     ;;
             esac'
-        accion=$(echo -e "1. 🔍 Análisis de Procesos\n2. 🛡️ Auditoría de Seguridad\n3. 🔥 Gestor de Firewall UFW\n4. ↩ Volver" | \
+        accion=$(echo -e "1. 🔍 Análisis de Procesos\n2. 🛡️ Auditoría de Seguridad\n3. 🔎 Auditoría de red con Nmap (LOCALNMAP4ME)\n4. 🔥 Gestor de Firewall UFW\n5. ↩ Volver" | \
             stk_fzf preview "Seleccione" "SEGURIDAD" "$preview_sec")
         if [[ $? -ne 0 || "$accion" == *"Volver"* ]]; then break; fi
         case ${accion%%.*} in
             1) ejecutar_proc4me ;;
             2) auditoria_seguridad ;;
-            3) ejecutar_stop4me ;;
+            3) ejecutar_localnmap4me ;;
+            4) ejecutar_stop4me ;;
         esac
     done
 }

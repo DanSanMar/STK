@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 
 # ==============================================================================
-# LOCALSCAN4ME - Dashboard de redes locales (auditoría interna)
+# LOCALSCAN4ME - Local Network Dashboard
 # ==============================================================================
-# Inventario de todas las redes locales, exposición de puertos/servicios,
-# higiene de configuración y revisión TLS. Perspectiva de auditor interno:
-# solo lectura, sin explotación. Solo en redes propias o autorizadas.
+# Dashboard avanzado de la red local: descubre todas las redes IPv4 activas,
+# separa físicas y virtuales, muestra interfaces, gateway/DNS y un inventario
+# unificado de hosts con MAC y fabricante, con vista de resumen y topología.
+# Solo lectura. La auditoría de seguridad con Nmap vive en LOCALNMAP4ME.
 # Se ejecuta solo (bash localscan4me.sh) o desde STK.
 # ==============================================================================
 
-DESCRIPCION="Dashboard de redes locales: inventario, puertos expuestos y revisión TLS"
+DESCRIPCION="Local Network Dashboard: inventario y visualización avanzada de redes"
 AUTOR="DanSanMar"
 
 set -Eeuo pipefail
@@ -96,22 +97,10 @@ if [ -f /run/ostree-booted ] && command -v rpm-ostree &>/dev/null; then
     [ "$Package" = "unknown" ] && Package="dnf"
 fi
 
-# --- USUARIO Y RUTAS ---
-REAL_USER=$(logname 2>/dev/null || echo "${SUDO_USER:-$USER}")
-GRUPO_REAL=$(id -gn "$REAL_USER" 2>/dev/null || echo "$REAL_USER")
-
-if command -v xdg-user-dir >/dev/null 2>&1; then
-    DESKTOP_PATH=$(sudo -u "$REAL_USER" xdg-user-dir DESKTOP 2>/dev/null || true)
-fi
-[ -z "${DESKTOP_PATH:-}" ] && DESKTOP_PATH="/home/$REAL_USER/Desktop"
-[ ! -d "$DESKTOP_PATH" ] && DESKTOP_PATH="/home/$REAL_USER/Escritorio"
-
 # --- TEMPORALES ---
 WORKDIR=$(mktemp -d /tmp/localscan4me_XXXXXX)
 chmod 700 "$WORKDIR"
 HOSTS_FILE="$WORKDIR/hosts_cache.txt"
-RESULTS_DIR="$WORKDIR/results"
-mkdir -p "$RESULTS_DIR"
 : > "$HOSTS_FILE"
 
 cleanup() { [ -d "$WORKDIR" ] && rm -rf "$WORKDIR"; }
@@ -122,16 +111,21 @@ REDES_DISPONIBLES=()   # "iface|CIDR"
 REDES_ELEGIDAS=()      # "iface|CIDR"
 TARGET_IP=""
 TARGET_RED=""
-MODO=0
-MODO_DIRECTO=false     # true = auditar un host sin inventariar la red
-REPORTE_ACTUAL=""
+MODO_DIRECTO=false     # true = ver un host concreto sin inventariar la red completa
 
 # ---------- UTILIDADES ----------
 unir() { local IFS=' '; printf '%s' "$*"; }
 seccion()  { echo ""; pintar "$MAGENTA" "── $1 ──"; }
 aviso()    { pintar "$AMARILLO_BRILLANTE" "  ⚠️  $1"; }
 ok()       { pintar "$VERDE_BRILLANTE" "  ✔ $1"; }
-pausa()    { echo ""; read -r -p "  Presione Enter para continuar..." _ || true; }
+pausa()    { stk_volver_menu "Presione Enter para continuar..."; }
+
+# Confirmación s/N a través del selector único de STK (con fallback textual).
+confirmar() {
+    local pregunta="${1:-¿Continuar?}" choice
+    choice=$(printf "1. Sí\n2. No" | stk_fzf simple "$pregunta" "Selecciona una opción") || return 1
+    [ "${choice%%.*}" = "1" ]
+}
 
 # --- VALIDACIÓN Y CÁLCULO DE REDES ---
 validar_cidr() {
@@ -232,19 +226,8 @@ nmap_ejecutar() {
     return "$rc"
 }
 
-nombre_modo() {
-    case "${1:-0}" in
-        1) echo "Inventario e identificación" ;;
-        2) echo "Exposición de servicios" ;;
-        3) echo "Higiene de configuración" ;;
-        4) echo "Revisión TLS/cifrado" ;;
-        5) echo "Barrido de red" ;;
-        *) echo "—" ;;
-    esac
-}
-
 actualizar_extra() {
-    local redes_txt="N/D" pkg_mostrar="${Package:-N/A}" e
+    local redes_txt="N/D" pkg_mostrar="${Package:-N/A}" e total=0
     local -a cidrs=()
     for e in "${REDES_ELEGIDAS[@]}"; do cidrs+=("${e#*|}"); done
     if [ ${#cidrs[@]} -gt 2 ]; then
@@ -256,7 +239,8 @@ actualizar_extra() {
     if [ "$MODO_DIRECTO" = true ] && [ -n "$TARGET_IP" ]; then
         redes_txt="host $TARGET_IP"
     fi
-    STK_EXTRA="${VERDE}Modo:${RESET} ${AZUL}Auditoría interna${RESET} | ${CIAN}Objetivo:${RESET} ${BLANCO}${redes_txt}${RESET} | ${CIAN}Pkg:${RESET} ${AZUL}${pkg_mostrar}${RESET}"
+    [ -f "$HOSTS_FILE" ] && total=$(wc -l < "$HOSTS_FILE" | tr -d ' ')
+    STK_EXTRA="${VERDE}Vista:${RESET} ${AZUL}Local Network Dashboard${RESET} | ${CIAN}Red:${RESET} ${BLANCO}${redes_txt}${RESET} | ${CIAN}Hosts:${RESET} ${BLANCO}${total:-0}${RESET} | ${CIAN}Pkg:${RESET} ${AZUL}${pkg_mostrar}${RESET}"
 }
 
 # Logo compartido: se usa como header de FZF (con refresco vivo) y, en modo
@@ -270,13 +254,15 @@ MENU_TEXTO=""
 header_refresco() {
     local logo
     logo=$(logo_texto)
-    printf '%s\n%s\n%s' "$logo" \
+    # %b para la línea de aviso: las variables de color guardan '\e', que
+    # printf '%s' dejaría literal delante del texto.
+    printf '%s\n%b\n%s' "$logo" \
         "${AMARILLO}   Uso exclusivo en redes propias o autorizadas. Solo lectura.${RESET}" \
         "$MENU_TEXTO"
 }
 
 salir() {
-    registrar_log "$LOG_INFO" "Sesión finalizada - localscan4me v$V"
+    registrar_log "$LOG_INFO" "Dashboard finalizado - localscan4me v$V"
     exit 0
 }
 trap salir INT TERM
@@ -355,13 +341,14 @@ instalar_dependencias() {
 }
 
 # Comprueba herramientas y pregunta antes de instalar lo que falte.
-# nmap es obligatorio; arp-scan (inventario ARP rápido) y fzf (menús) son
-# opcionales: sin ellos se usan el fallback nmap -sn y los menús de texto.
+# El dashboard solo necesita utilidades básicas; arp-scan (inventario ARP),
+# nmap (fallback -sn) y fzf (menús) son opcionales. La auditoría con Nmap
+# y su instalación viven en LOCALNMAP4ME.
 check_tools() {
-    local requeridas=(nmap)
-    local opcionales=(arp-scan fzf)
+    local requeridas=()
+    local opcionales=(arp-scan nmap fzf)
     local basicas=(ip awk sed grep mktemp)
-    local faltantes=() opc_faltantes=() restantes=() t respuesta=""
+    local faltantes=() opc_faltantes=() restantes=() t
     for t in "${requeridas[@]}" "${basicas[@]}"; do
         command -v "$t" >/dev/null 2>&1 || faltantes+=("$t")
     done
@@ -375,10 +362,9 @@ check_tools() {
     seccion "DEPENDENCIAS FALTANTES"
     [ ${#faltantes[@]} -gt 0 ] && echo -e "${AMARILLO}  Obligatorias: ${BLANCO}$(unir "${faltantes[@]}")${RESET}"
     [ ${#opc_faltantes[@]} -gt 0 ] && echo -e "${CIAN}  Recomendadas: ${BLANCO}$(unir "${opc_faltantes[@]}")${RESET}"
-    echo -e "${CIAN}  arp-scan acelera el inventario; fzf mejora los menús.${RESET}"
+    echo -e "${CIAN}  arp-scan acelera el inventario; nmap sirve como respaldo y fzf mejora los menús.${RESET}"
     echo ""
-    read -r -p $'  \e[1;33m¿Deseas instalar las dependencias faltantes ahora? (s/n): \e[0m' respuesta || respuesta=""
-    if [[ "${respuesta,,}" =~ ^(s|si|y|yes)$ ]]; then
+    if confirmar "¿Deseas instalar las dependencias faltantes ahora?"; then
         instalar_dependencias "${faltantes[@]}" "${opc_faltantes[@]}" || true
     else
         registrar_log "$LOG_WARN" "Instalación de dependencias cancelada: $(unir "${faltantes[@]}" "${opc_faltantes[@]}")"
@@ -410,12 +396,15 @@ check_tools() {
 }
 
 stk_dash_localscan4me() {
-    echo -e "  ${AMARILLO}Red:${RESET} ${AZUL}${RED_ACTUAL:-N/D}${RESET}  ${AMARILLO}Modo:${RESET} ${AZUL}auditoría interna${RESET}"
+    local total=0 redes=0 entrada
+    [ -f "$HOSTS_FILE" ] && total=$(wc -l < "$HOSTS_FILE" | tr -d ' ')
+    for entrada in "${REDES_DISPONIBLES[@]}"; do redes=$((redes + 1)); done
+    echo -e "  ${AMARILLO}Redes:${RESET} ${AZUL}${redes:-0}${RESET}  ${AMARILLO}Hosts:${RESET} ${AZUL}${total:-0}${RESET}  ${AMARILLO}Vista:${RESET} ${AZUL}Local Network Dashboard${RESET}"
     echo -e "  \e[2m↑↓ mover  Enter ok  Esc volver  S+↑/↓ preview\e[0m"
 }
 
 stk_preview_localscan4me() {
-    echo "Seleccione una opción de escaneo o inventario de red."
+    echo "Seleccione una red para ver su inventario y detalle de interfaces."
 }
 PREVIEW_LOCALSCAN4ME="$(declare -f stk_preview_localscan4me); stk_preview_localscan4me \"\$1\""
 
@@ -491,10 +480,56 @@ descubrir_redes() {
     return 0
 }
 
+bytes_human() {
+    local b="${1:-0}"
+    [ "$b" = "—" ] && { echo "—"; return; }
+    awk -v b="$b" 'BEGIN {
+        if (b >= 1073741824) printf "%.1f GiB", b/1073741824;
+        else if (b >= 1048576) printf "%.1f MiB", b/1048576;
+        else if (b >= 1024) printf "%.1f KiB", b/1024;
+        else printf "%s B", b;
+    }'
+}
+
+# Panel de red avanzado: interfaces, tráfico, gateway/DNS y estado del inventario.
+panel_red() {
+    local entrada iface cidr mac estado rx tx ssid gw dns ruta total=0
+    seccion "PANEL DE RED"
+    echo ""
+    printf '  %b%-14s %-19s %-18s %-11s %s%b\n' "$AMARILLO" "INTERFAZ" "RED" "MAC" "ESTADO" "RX/TX" "$RESET"
+    for entrada in "${REDES_DISPONIBLES[@]}"; do
+        iface="${entrada%%|*}"; cidr="${entrada#*|}"
+        mac=$(cat "/sys/class/net/$iface/address" 2>/dev/null || echo "—")
+        estado=$(cat "/sys/class/net/$iface/operstate" 2>/dev/null || echo "—")
+        rx=$(cat "/sys/class/net/$iface/statistics/rx_bytes" 2>/dev/null || echo "—")
+        tx=$(cat "/sys/class/net/$iface/statistics/tx_bytes" 2>/dev/null || echo "—")
+        rx=$(bytes_human "$rx"); tx=$(bytes_human "$tx")
+        if es_iface_virtual "$iface"; then
+            printf '  %b%-14s %-19s %-18s %-11s %s/%s (virtual)%b\n' "$CIAN" "$iface" "$cidr" "$mac" "$estado" "$rx" "$tx" "$RESET"
+        else
+            printf '  %b%-14s %-19s %-18s %-11s %s/%s%b\n' "$VERDE" "$iface" "$cidr" "$mac" "$estado" "$rx" "$tx" "$RESET"
+        fi
+        if command -v iwgetid >/dev/null 2>&1; then
+            ssid=$(iwgetid -r "$iface" 2>/dev/null || true)
+            [ -n "$ssid" ] && echo -e "      ${AZUL}Wi-Fi:${RESET} $ssid"
+        fi
+    done
+    echo ""
+    gw=$(ip route show default 2>/dev/null | awk '/default/ {print $3" ("$5")"; exit}') || gw=""
+    dns=$(awk '/^nameserver/ {printf "%s ", $2}' /etc/resolv.conf 2>/dev/null) || dns=""
+    ruta=$(ip route get 1.1.1.1 2>/dev/null | head -n 1) || ruta=""
+    echo -e "  ${AMARILLO}Gateway:${RESET}      ${BLANCO}${gw:-N/D}${RESET}"
+    echo -e "  ${AMARILLO}DNS:${RESET}          ${BLANCO}${dns:-N/D}${RESET}"
+    echo -e "  ${AMARILLO}Ruta externa:${RESET} ${BLANCO}${ruta:-sin ruta}${RESET}"
+    [ -f "$HOSTS_FILE" ] && total=$(wc -l < "$HOSTS_FILE" | tr -d ' ')
+    echo -e "  ${AMARILLO}Inventario:${RESET}   ${AZUL}${total:-0} hosts${RESET} en ${AZUL}${#REDES_DISPONIBLES[@]} redes detectadas${RESET}"
+    echo ""
+}
+
 seleccionar_red() {
-    local opciones=() entrada iface cidr i=3 elegida num manual host_op salir_op iface_manual
+    local opciones=() entrada iface cidr i=3 elegida num manual host_op actualizar_op salir_op iface_manual
     local -a fisicas=()
-    local respuesta="" total_hosts=0 h e
+    local total_hosts=0 h e
     MODO_DIRECTO=false
 
     for entrada in "${REDES_DISPONIBLES[@]}"; do
@@ -503,7 +538,7 @@ seleccionar_red() {
     [ ${#fisicas[@]} -gt 0 ] || fisicas=("${REDES_DISPONIBLES[@]}")
 
     actualizar_extra
-    echo -e "${AZUL}Seleccione la red a auditar:${RESET}"
+    echo -e "${AZUL}Seleccione la red a visualizar:${RESET}"
 
     opciones+=("1. Redes físicas detectadas (${#fisicas[@]})")
     opciones+=("2. Todas las redes, incluidas virtuales (${#REDES_DISPONIBLES[@]})")
@@ -520,9 +555,11 @@ seleccionar_red() {
     manual=$i
     opciones+=("$i. Introducir red manualmente (CIDR)")
     host_op=$((i + 1))
-    opciones+=("$host_op. Auditar un host/IP concreto (sin inventario)")
-    salir_op=$((i + 2))
-    opciones+=("$salir_op. Salir del auditor")
+    opciones+=("$host_op. Ver un host/IP concreto (sin inventario de red)")
+    actualizar_op=$((i + 2))
+    opciones+=("$actualizar_op. Actualizar redes detectadas")
+    salir_op=$((i + 3))
+    opciones+=("$salir_op. Salir del dashboard")
 
     elegida=$(printf '%s\n' "${opciones[@]}" \
         | fzf_con_logo "Red" "REDES LOCALES DISPONIBLES" \
@@ -563,6 +600,11 @@ seleccionar_red() {
             done
             ok "Objetivo directo: $TARGET_IP"
             ;;
+        "$actualizar_op")
+            descubrir_redes
+            ok "Redes detectadas actualizadas."
+            return 1
+            ;;
         "$salir_op") salir ;;
         *)
             [[ "$num" =~ ^[0-9]+$ ]] || return 1
@@ -583,16 +625,12 @@ seleccionar_red() {
         echo ""
         aviso "El inventario cubrirá ~$total_hosts direcciones y puede tardar mucho."
         echo -e "${CIAN}  Sugerencia: elige una red concreta o un CIDR más pequeño.${RESET}"
-        read -r -p "  ¿Continuar de todos modos? (s/n): " respuesta || respuesta=""
-        case "${respuesta,,}" in
-            s|si|y|yes) ;;
-            *) return 1 ;;
-        esac
+        confirmar "¿Continuar de todos modos?" || return 1
     fi
 
     actualizar_extra
     if [ "$MODO_DIRECTO" = true ]; then
-        registrar_log "$LOG_INFO" "Auditoría directa de host: $TARGET_IP"
+        registrar_log "$LOG_INFO" "Vista directa de host: $TARGET_IP"
     else
         registrar_log "$LOG_INFO" "Red(es) seleccionada(s): $(unir "${REDES_ELEGIDAS[@]}")"
     fi
@@ -708,6 +746,20 @@ resumen_inventario() {
     done | sort -rn | head -8 | while IFS=$'\t' read -r cant vendor; do
         printf '    %-42s %s\n' "$vendor" "$cant"
     done || true
+
+    echo ""
+    pintar "$CIAN_BRILLANTE" "  Topología de red (hasta 12 hosts por red):"
+    local actual="" n=0
+    while IFS='|' read -r ip mac vendor red nombre; do
+        if [ "$red" != "$actual" ]; then
+            actual="$red"
+            n=0
+            printf '    %b● %s%b\n' "$AZUL" "$red" "$RESET"
+        fi
+        [ "$n" -ge 12 ] && continue
+        printf '       %-16s %-18s %s\n' "$ip" "$mac" "$vendor"
+        n=$((n + 1))
+    done < "$HOSTS_FILE"
     pausa
 }
 
@@ -727,250 +779,24 @@ seleccionar_host() {
     return 0
 }
 
-# ---------- PERFILES ----------
-seleccionar_modo_scan() {
-    local opciones=() elegida
-    opciones=(
-        "1. Inventario e identificación de dispositivo"
-        "2. Exposición de servicios (Top 100 puertos + versiones)"
-        "3. Higiene de configuración (puertos + scripts seguros + SO)"
-        "4. Revisión TLS/cifrado (cifrados SSL/TLS)"
-        "5. Barrido de toda la red (Top 100 + resumen de exposición)"
-        "6. Volver al inventario de hosts"
-    )
-    local ayuda="Solo lectura · 1-4: un host · 5: toda la red"
-    [ "$MODO_DIRECTO" = true ] && ayuda="Solo lectura · objetivo: $TARGET_IP"
-    elegida=$(printf '%s\n' "${opciones[@]}" \
-        | fzf_con_logo "Perfil" "PERFILES DE AUDITORÍA INTERNA" \
-            "$ayuda" \
-            --height=40%) || true
-    [[ -z "$elegida" ]] && return 1
-
-    case "${elegida%%.*}" in
-        1|2|3|4) MODO="${elegida%%.*}" ;;
-        5) MODO=5 ;;
-        *) return 1 ;;
-    esac
-    registrar_log "$LOG_INFO" "Perfil $MODO seleccionado"
-    return 0
-}
-
-# ---------- BARRIDO DE RED ----------
-barrido_red() {
-    local cidr="${TARGET_RED#*|}" salida="$RESULTS_DIR/barrido_red.txt" criticos linea_critica n=0
-
-    if [[ "$cidr" != */* ]] || ! validar_cidr "$cidr"; then
-        aviso "El barrido necesita un CIDR de red; el objetivo actual no lo tiene."
-        return 1
-    fi
-
-    seccion "BARRIDO DE EXPOSICIÓN EN $cidr"
-    echo -e "${AMARILLO}  Esto puede tardar varios minutos. Nmap muestra el progreso en vivo.${RESET}"
-    echo ""
-
-    local err_previo="${NMAP_MOSTRAR_ERR:-false}"
-    NMAP_MOSTRAR_ERR=true
-    nmap_ejecutar -Pn -sS -T4 --top-ports 100 --open --stats-every 10s --host-timeout 90s \
-        "$cidr" | tee "$salida" || true
-    NMAP_MOSTRAR_ERR="$err_previo"
-
-    REPORTE_ACTUAL="$salida"
+# ---------- DETALLE DE HOST ----------
+ver_detalle_host() {
+    local datos ip mac vendor red nombre iface
+    datos=$(grep -F "$TARGET_IP|" "$HOSTS_FILE" | head -n 1) || datos=""
+    IFS='|' read -r ip mac vendor red nombre <<< "$datos"
+    mac="${mac:-—}"; vendor="${vendor:-Desconocido}"; nombre="${nombre:-—}"
+    iface=$(iface_para_cidr "${TARGET_RED#*|}")
 
     echo ""
-    pintar "$AZUL_BRILLANTE" "  ── hosts con puertos abiertos ──"
-    awk '
-        /^Nmap scan report for/ { host=$NF; gsub(/[()]/,"",host) }
-        /^[0-9]+\/tcp/ && $2=="open" { printf "  %-16s %-12s %s\n", host, $1, $3 }
-    ' "$salida" | sort -u | head -40 || true
-
-    # Se conserva el host junto al puerto: en un barrido de red es lo útil.
-    criticos=$(awk '
-        /^Nmap scan report for/ { host=$NF; gsub(/[()]/,"",host) }
-        /^[0-9]+\/tcp/ && $2=="open" {
-            split($1,p,"/")
-            if (p[1] ~ /^(21|22|23|445|3389|3306|5432|6379|27017|5900|8080|9200)$/)
-                printf "%s  %-10s %s\n", host, $1, $3
-        }' "$salida" | sort -u) || criticos=""
-    echo ""
-    if [ -n "$criticos" ]; then
-        pintar "$ROJO_BRILLANTE" "  ⚠️  Servicios a revisar por el auditor (pueden ser legítimos):"
-        while IFS= read -r linea_critica; do
-            [ -n "$linea_critica" ] || continue
-            printf '    %s\n' "$linea_critica"
-            n=$((n + 1))
-            [ "$n" -ge 20 ] && break
-        done <<< "$criticos"
-        echo -e "${CIAN}  Recomendación: confirmar necesidad, restringir por firewall/ACL y exigir cifrado.${RESET}"
-    else
-        ok "No aparecieron servicios sensibles en el Top 100."
-    fi
-    registrar_log "$LOG_INFO" "Barrido de red finalizado: $cidr"
-    return 0
-}
-
-# ---------- REVISIÓN DE UN HOST ----------
-ejecutar_scan() {
-    local out="$RESULTS_DIR/${TARGET_IP}"
-    REPORTE_ACTUAL="${out}.txt"
-
-    if [ "$MODO" -eq 5 ]; then
-        REPORTE_ACTUAL=""
-        barrido_red
-        return $?
-    fi
-
-    echo ""
-    echo -e "${AMARILLO}┌────────────────────────────────────────────────────────┐${RESET}"
-    echo -e "${AMARILLO}│${RESET}  ${VERDE_BRILLANTE}🚀 AUDITORÍA EN CURSO${RESET}                                  ${AMARILLO}│${RESET}"
-    echo -e "${AMARILLO}│${RESET}  ${AZUL}Objetivo:${RESET} ${BLANCO}$TARGET_IP${RESET}  ${CIAN}Red:${RESET} ${BLANCO}${TARGET_RED#*|}${RESET}        ${AMARILLO}│${RESET}"
-    echo -e "${AMARILLO}└────────────────────────────────────────────────────────┘${RESET}"
-    echo ""
-    registrar_log "$LOG_INFO" "Iniciando perfil $MODO sobre $TARGET_IP"
-
-    case "$MODO" in
-        1)
-            local datos ip mac vendor red nombre nmap_raw tipo_predicho vendor_lower netbios_name lineas_puertos
-            datos=$(grep -F "$TARGET_IP|" "$HOSTS_FILE" | head -n 1) || datos=""
-            IFS='|' read -r ip mac vendor red nombre <<< "$datos"
-            mac="${mac:-—}"; vendor="${vendor:-—}"; nombre="${nombre:-—}"
-            echo -e "${AZUL}[i] Identificación del dispositivo...${RESET}"
-            echo -e "${VERDE_BRILLANTE}MAC (ARP):${RESET} $mac    ${VERDE_BRILLANTE}Fabricante:${RESET} $vendor    ${VERDE_BRILLANTE}Nombre:${RESET} $nombre"
-            echo "--------------------------------------------------"
-
-            {
-                echo "=================================================="
-                echo "INVENTARIO DE DISPOSITIVO: $TARGET_IP"
-                echo "Red: ${TARGET_RED#*|}"
-                echo "MAC (ARP): $mac"
-                echo "Fabricante (ARP): $vendor"
-                echo "Nombre detectado: $nombre"
-                echo "=================================================="
-            } > "${out}.txt"
-
-            nmap_raw=$(nmap_ejecutar -Pn -sS -sV -T4 -p 80,135,139,445,443,5353,5357,62078 \
-                --script="nbstat,smb-os-discovery" "$TARGET_IP" 2>/dev/null) || true
-            echo "$nmap_raw" >> "${out}.txt"
-
-            tipo_predicho="No identificado / Genérico (firewall estricto)"
-            vendor_lower=$(echo "$vendor" | tr '[:upper:]' '[:lower:]')
-
-            if [[ "$vendor_lower" == *"amazon"* ]] || [[ "$nmap_raw" == *"Amazon"* ]]; then
-                tipo_predicho="Altavoz inteligente / dispositivo Echo"
-            elif [[ "$vendor_lower" == *"google"* ]] || [[ "$nmap_raw" == *"Google"* ]] || [[ "$nmap_raw" == *"Chromecast"* ]]; then
-                tipo_predicho="Asistente Google Home / Chromecast"
-            elif [[ "$vendor_lower" == *"tuya"* ]] || [[ "$vendor_lower" == *"espressif"* ]] \
-                || [[ "$vendor_lower" == *"tp-link"* ]] || [[ "$vendor_lower" == *"sonoff"* ]] \
-                || [[ "$vendor_lower" == *"xiaomi"* ]] || [[ "$vendor_lower" == *"yeelight"* ]]; then
-                tipo_predicho="Dispositivo IoT doméstico (enchufe, bombilla, domótica)"
-            elif [[ "$vendor_lower" == *"apple"* ]] && echo "$nmap_raw" | grep -q "62078"; then
-                tipo_predicho="Dispositivo Apple (iPhone o iPad)"
-            elif [[ "$vendor_lower" == *"huawei"* ]] || [[ "$vendor_lower" == *"samsung"* ]] \
-                || [[ "$vendor_lower" == *"oppo"* ]] || [[ "$vendor_lower" == *"xiaomi communications"* ]]; then
-                tipo_predicho="Teléfono móvil / smartphone"
-            elif echo "$nmap_raw" | grep -iqE "windows|microsoft|workgroup|netbios"; then
-                tipo_predicho="Ordenador personal (Windows)"
-            elif echo "$nmap_raw" | grep -qE "135/|139/|445/|5357/"; then
-                tipo_predicho="Ordenador / servidor con servicios de red activos"
-            elif [[ "$vendor_lower" == *"intel"* ]] || [[ "$vendor_lower" == *"asustek"* ]] \
-                || [[ "$vendor_lower" == *"gigabyte"* ]] || [[ "$vendor_lower" == *"msi"* ]]; then
-                tipo_predicho="Ordenador de sobremesa / portátil"
-            fi
-
-            echo -e "${AMARILLO}🔍 RESULTADO DEL INVENTARIO:${RESET}"
-            echo "--------------------------------------------------"
-            echo -e "${VERDE_BRILLANTE}[+] TIPO DE DISPOSITIVO:${RESET} ${BLANCO}$tipo_predicho${RESET}"
-            netbios_name=$(echo "$nmap_raw" \
-                | awk '/NetBIOS computer name/ {print $5; exit}' \
-                | tr -d ',\r' \
-                | sed 's/\\0x[0-9A-Fa-f][0-9A-Fa-f]//g') || true
-            if [[ -n "$netbios_name" && "$netbios_name" != "—" ]]; then
-                echo -e "${VERDE_BRILLANTE}[+] NOMBRE DEL EQUIPO:${RESET} ${BLANCO}$netbios_name${RESET}"
-                echo "Nombre de red detectado: $netbios_name" >> "${out}.txt"
-            fi
-            echo "--------------------------------------------------"
-            echo "Tipo de dispositivo: $tipo_predicho" >> "${out}.txt"
-
-            echo ""
-            echo -e "${AZUL}Detalles técnicos:${RESET}"
-            echo "$nmap_raw" | grep "Host is up" || true
-            lineas_puertos=$(echo "$nmap_raw" | grep -E "^[0-9]+/tcp|^[0-9]+/udp" || true)
-            if [[ -n "$lineas_puertos" ]]; then
-                echo -e "${BLANCO}PORT      STATE    SERVICE    VERSION${RESET}"
-                echo "$lineas_puertos"
-            else
-                echo -e "${AMARILLO}[!] Puertos tácticos cerrados o filtrados (firewall estricto).${RESET}"
-            fi
-            echo "$nmap_raw" | grep -E "Host script results:|\|_nbstat:" -A 2 || true
-            ;;
-        2) : > "${out}.txt"
-           nmap_ejecutar -Pn -sS -sV -T4 --top-ports 100 --stats-every 5s --host-timeout 5m "$TARGET_IP" | tee -a "${out}.txt" || true ;;
-        3) : > "${out}.txt"
-           nmap_ejecutar -Pn -sS -sV -O -T4 --top-ports 100 --script "safe" --stats-every 5s --host-timeout 5m "$TARGET_IP" | tee -a "${out}.txt" || true ;;
-        4) : > "${out}.txt"
-           nmap_ejecutar -Pn -sS -sV -O -T4 --top-ports 100 --script "safe,ssl-enum-ciphers" --stats-every 5s --host-timeout 10m "$TARGET_IP" | tee -a "${out}.txt" || true ;;
-    esac
-
-    registrar_log "$LOG_INFO" "Revisión finalizada para $TARGET_IP (perfil $MODO)"
-    return 0
-}
-
-# ---------- REPORTE ----------
-guardar_reporte() {
-    local fecha reporte objetivo etiqueta red_txt destino
-    fecha=$(date +"%Y%m%d_%H%M%S")
-    if [ "$MODO" -eq 5 ]; then
-        objetivo="${TARGET_RED#*|}"
-        etiqueta="red_${objetivo//\//_}"
-    else
-        objetivo="$TARGET_IP"
-        etiqueta="host_${objetivo//\//_}"
-    fi
-    red_txt="${TARGET_RED#*|}"
-
-    destino="$DESKTOP_PATH"
-    if [ ! -d "$destino" ]; then
-        if mkdir -p "$destino" 2>/dev/null; then
-            chown "$REAL_USER:$GRUPO_REAL" "$destino" 2>/dev/null || true
-        fi
-    fi
-    # Si el Escritorio no existe ni es escribible, no perder el informe.
-    [ -w "$destino" ] || destino="${HOME:-/root}"
-    reporte="$destino/Reporte_${etiqueta}_${fecha}.txt"
-
-    if [[ -f "$REPORTE_ACTUAL" ]]; then
-        if ! {
-            echo "=================================================="
-            echo " AUDITORÍA INTERNA DE RED - LOCALSCAN4ME v$V"
-            echo "=================================================="
-            echo "Objetivo:   $objetivo"
-            echo "Red:        $red_txt"
-            echo "Perfil:     $(nombre_modo "$MODO")"
-            echo "Fecha:      $(date)"
-            echo "Redes:      $(unir "${REDES_ELEGIDAS[@]}")"
-            echo "--------------------------------------------------"
-            cat "$REPORTE_ACTUAL"
-        } > "$reporte" 2>/dev/null; then
-            aviso "No se pudo escribir el reporte en $destino"
-            registrar_log "$LOG_ERR" "Fallo al escribir reporte: $reporte"
-            return 1
-        fi
-        chown "$REAL_USER:$GRUPO_REAL" "$reporte" 2>/dev/null || true
-        echo -e "${VERDE_BRILLANTE}[+] Reporte guardado en:${RESET} $reporte"
-        registrar_log "$LOG_INFO" "Reporte exportado: $reporte"
-    else
-        aviso "No hay resultados de esa revisión para exportar."
-        return 1
-    fi
-}
-
-preguntar_guardar() {
-    local respuesta=""
-    echo ""
-    read -r -p $'  \e[1;33m¿Exportar el resultado a tu Escritorio? (s/n): \e[0m' respuesta || respuesta=""
-    case "${respuesta,,}" in
-        s|si|y|yes) guardar_reporte ;;
-        *) echo -e "${AZUL}Resultado de sesión descartado.${RESET}" ;;
-    esac
+    pintar "$CIAN_BRILLANTE" "  ── DETALLE DEL DISPOSITIVO ──"
+    echo -e "  ${AMARILLO}IP:${RESET}         ${BLANCO}$ip${RESET}"
+    echo -e "  ${AMARILLO}MAC:${RESET}        ${BLANCO}$mac${RESET}"
+    echo -e "  ${AMARILLO}Fabricante:${RESET} ${BLANCO}$vendor${RESET}"
+    echo -e "  ${AMARILLO}Nombre:${RESET}      ${BLANCO}$nombre${RESET}"
+    echo -e "  ${AMARILLO}Red:${RESET}         ${BLANCO}${TARGET_RED#*|}${RESET}"
+    echo -e "  ${AMARILLO}Interfaz:${RESET}    ${BLANCO}${iface:-N/D}${RESET}"
+    registrar_log "$LOG_INFO" "Detalle mostrado: $ip ($vendor)"
+    pausa
 }
 
 # ---------- BUCLE PRINCIPAL ----------
@@ -988,22 +814,18 @@ main() {
     descubrir_redes
 
     while true; do
+        stk_limpiar
+        mostrar_logo
+        panel_red
         if ! seleccionar_red; then
             continue
         fi
 
-        # Modo directo: auditar un host sin inventariar la red.
+        # Host concreto: se inventaría solo ese objetivo y se muestra su detalle.
         if [ "$MODO_DIRECTO" = true ]; then
-            while true; do
-                if ! seleccionar_modo_scan; then
-                    break
-                fi
-                ejecutar_scan || true
-                preguntar_guardar || true
-                echo ""
-                echo -e "${AMARILLO}Presione [ENTER] para volver a los perfiles...${RESET}"
-                read -r || true
-            done
+            if reconocimiento_inicial; then
+                ver_detalle_host
+            fi
             MODO_DIRECTO=false
             continue
         fi
@@ -1011,26 +833,20 @@ main() {
         if ! reconocimiento_inicial; then
             continue
         fi
+        # ESC en el inventario vuelve al panel de redes; si se elige un host,
+        # se muestra su ficha y se regresa al inventario.
         while true; do
-            # ESC en el inventario vuelve a la selección de red.
             if ! seleccionar_host; then
                 break
             fi
-            # Tras cada auditoría se vuelve al menú de perfiles del mismo host.
-            while true; do
-                # Opción 6 o ESC vuelven a la lista de hosts (no a la de redes).
-                if ! seleccionar_modo_scan; then
-                    break
-                fi
-                ejecutar_scan || true
-                preguntar_guardar || true
-                echo ""
-                echo -e "${AMARILLO}Presione [ENTER] para volver a los perfiles...${RESET}"
-                read -r || true
-            done
+            ver_detalle_host
         done
     done
 }
 
-registrar_log "$LOG_INFO" "Inicio de sesión - localscan4me v$V"
-main "$@"
+registrar_log "$LOG_INFO" "Local Network Dashboard iniciado - localscan4me v$V"
+
+# Permite `source localscan4me.sh` en pruebas sin lanzar el dashboard.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main "$@"
+fi
