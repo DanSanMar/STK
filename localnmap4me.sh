@@ -436,6 +436,8 @@ detectar_red() {
 }
 
 escanear_red_arp() {
+    # mostrar_acciones=false: solo descubre (cuando es requisito de otra opción).
+    local mostrar_acciones="${1:-true}"
     mostrar_banner
     log_info "Escaneando red local en $INTERFAZ ($SUBRED)..."
     echo
@@ -509,15 +511,55 @@ escanear_red_arp() {
         printf "  %-15s %-18s %-24s %s %s\n" "$ip" "$mac" "${vendor:0:24}" "$tipo" "$tag"
     done < "$HOSTS_FILE"
     echo
-    echo -e "${BLANCO}Qué hacer ahora (recomendado):${RESET}"
-    if [[ -n "${GATEWAY:-}" ]]; then
-        echo "  1) Empieza por el router ($GATEWAY): opción \"Auditar mi router\"."
+    if [ "$mostrar_acciones" = true ]; then
+        menu_despues_descubrimiento
     else
-        echo "  1) No se detectó gateway automáticamente; selecciona el router manualmente."
+        pause_enter
     fi
-    echo "  2) Luego revisa dispositivos que no reconozcas."
-    echo "  3) Si ves algo marcado ALTO/MEDIO, aplica las acciones sugeridas en el resumen."
-    pause_enter
+}
+
+# Menú accionable tras el descubrimiento: pasa de sugerencia a acción real.
+menu_despues_descubrimiento() {
+    local choice router_op
+    if [ -n "${GATEWAY:-}" ]; then
+        router_op="1. Auditar mi router ($GATEWAY)"
+    else
+        router_op="1. Elegir el router manualmente (sin gateway detectado)"
+    fi
+
+    while true; do
+        choice=$(printf "%s\n" \
+            "$router_op" \
+            "2. Chequeo rápido recomendado (router o dispositivo)" \
+            "3. Elegir un dispositivo y auditarlo" \
+            "4. ↩ Volver" \
+            | fzf_menu "Qué hacer ahora" "Descubrimiento terminado | $(contar_hosts) hosts | gateway: ${GATEWAY:-n/d}") || true
+        if stk_fzf_cancelado 0 "$choice"; then return; fi
+
+        case "${choice%%.*}" in
+            1)
+                if [ -n "${GATEWAY:-}" ]; then
+                    if seleccionar_gateway_como_objetivo; then
+                        scan_router
+                        post_scan_menu
+                    fi
+                else
+                    log_warn "Sin gateway: elige qué dispositivo es tu router."
+                    if seleccionar_host_fzf; then
+                        scan_router
+                        post_scan_menu
+                    fi
+                fi
+                return
+                ;;
+            2) flujo_chequeo_rapido; return ;;
+            3)
+                if seleccionar_host_fzf; then menu_auditoria_dispositivo; fi
+                return
+                ;;
+            *) return ;;
+        esac
+    done
 }
 
 etiqueta_host() {
@@ -1311,15 +1353,17 @@ menu_principal() {
         case "${choice%%.*}" in
             1) escanear_red_arp ;;
             2)
-                [[ -s "$HOSTS_FILE" ]] || escanear_red_arp
+                # Si hay que descubrir antes, hacerlo sin menú de acciones
+                # para no repetir la acción que el usuario ya eligió.
+                [[ -s "$HOSTS_FILE" ]] || escanear_red_arp false
                 [[ -s "$HOSTS_FILE" ]] && flujo_chequeo_rapido
                 ;;
             3)
-                [[ -s "$HOSTS_FILE" ]] || escanear_red_arp
+                [[ -s "$HOSTS_FILE" ]] || escanear_red_arp false
                 [[ -s "$HOSTS_FILE" ]] && flujo_auditar_router
                 ;;
             4)
-                [[ -s "$HOSTS_FILE" ]] || escanear_red_arp
+                [[ -s "$HOSTS_FILE" ]] || escanear_red_arp false
                 if seleccionar_host_fzf; then menu_auditoria_dispositivo; fi
                 ;;
             5) ver_ultimo_resumen ;;
