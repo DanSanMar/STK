@@ -28,6 +28,41 @@ KERNEL_STK="${KERNEL_STK:-$(uname -r 2>/dev/null || echo N/D)}"
 IMMUTABLE="${IMMUTABLE:-false}"
 FZF_COLORES="${FZF_COLORES:-border:#ff5555,pointer:#92ff92,header:#5fb2ff,label:#5fb2ff,prompt:#5fb2ff,marker:#92ff92}"
 
+# Ruta usada por los dashboards para medir el disco. Se mantiene '/' cuando es
+# un sistema de archivos real y escribible (comportamiento clásico). Solo si la
+# raíz es inmutable (OSTree/bootc con composefs/overlay/squashfs en solo lectura)
+# se busca una ruta escribible real, empezando por los datos del usuario.
+# STK_DISCO_MOUNT permite forzar otra ruta.
+: "${STK_DISCO_MOUNT:=}"
+stk_ruta_disco() {
+    local ruta info tipo opts
+
+    [ -n "${STK_DISCO_MOUNT:-}" ] && { printf '%s' "$STK_DISCO_MOUNT"; return 0; }
+    [ -n "${_STK_DISCO_RUTA:-}" ] && { printf '%s' "$_STK_DISCO_RUTA"; return 0; }
+
+    for ruta in / "${HOME:-}" /var/home /home /var /srv /data /mnt; do
+        [ -n "$ruta" ] && [ -d "$ruta" ] || continue
+        if command -v findmnt >/dev/null 2>&1; then
+            info=$(findmnt -T "$ruta" -no FSTYPE,OPTIONS 2>/dev/null) || continue
+            [ -n "$info" ] || continue
+            tipo=${info%% *}
+            opts=${info#* }
+            case ",${opts}," in *,ro,*) continue ;; esac
+        else
+            tipo=$(df -T -P "$ruta" 2>/dev/null | awk 'NR == 2 {print $2}')
+        fi
+        case "$tipo" in
+            ''|tmpfs|devtmpfs|overlay|composefs|squashfs|proc|sysfs|cgroup*|securityfs|pstore|bpf|tracefs|debugfs|fusectl|mqueue|hugetlbfs|autofs|efivarfs|none) continue ;;
+        esac
+        _STK_DISCO_RUTA="$ruta"
+        printf '%s' "$ruta"
+        return 0
+    done
+
+    _STK_DISCO_RUTA="/"
+    printf '%s' "/"
+}
+
 PALETA_LOGO=(
     "$ROJO"
     "$AZUL_BRILLANTE"

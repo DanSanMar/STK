@@ -69,8 +69,11 @@ uptime_legible() {
 }
 
 uso_disco_raiz() {
+    # El nombre se conserva por compatibilidad, pero se mide la ruta devuelta
+    # por stk_ruta_disco: en sistemas inmutables '/' es de solo lectura y df
+    # siempre reporta 100 %, aunque los datos estén en otra partición.
     local uso
-    uso=$(df -P / 2>/dev/null | awk 'NR == 2 {gsub(/%/, "", $5); print $5}')
+    uso=$(df -P "$(stk_ruta_disco)" 2>/dev/null | awk 'NR == 2 {gsub(/%/, "", $5); print $5}')
     [[ "$uso" =~ ^[0-9]+$ ]] && echo "$uso" || echo "N/D"
 }
 

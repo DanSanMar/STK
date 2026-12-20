@@ -743,8 +743,8 @@ renderizar_pantalla() {
         SWAP_PERC=$(( SWAP_USED * 100 / SWAP_TOTAL ))
     fi
 
-    # Disk Metrics
-    local DISCO_DATA=$(df -h / | awk 'NR==2 {print $2, $3, $4, $5}')
+    # Disk Metrics (stk_ruta_disco evita raíces inmutables que siempre dan 100 %)
+    local DISCO_DATA=$(df -h "$(stk_ruta_disco)" | awk 'NR==2 {print $2, $3, $4, $5}')
     local D_TOTAL=$(echo $DISCO_DATA | awk '{print $1}')
     local D_USADO=$(echo $DISCO_DATA | awk '{print $2}')
     local D_LIBRE=$(echo $DISCO_DATA | awk '{print $3}')
