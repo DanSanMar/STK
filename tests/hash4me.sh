@@ -76,6 +76,25 @@ true_if '[ "$MARCAS" = "··^·" ]' "marca ^ en la posición distinta"
 PANEL=$(h4me_panel_comparacion "$ARCHIVO" sha256 "$SHA256" "$SHA256" "prueba" 1 | sed 's/\x1b\[[0-9;]*m//g')
 true_if '[[ "$PANEL" == *"COMPARACIÓN DE HASH"* && "$PANEL" == *"$SHA256"* && "$PANEL" == *"100%"* ]]' "panel muestra cabecera, hash y porcentaje"
 
+echo "== 7. Ajuste al ancho y resaltado del selector =="
+COLUMNS_ORIG="${COLUMNS:-80}"
+COLUMNS=60
+ANCHO=$(h4me_ancho)
+LIMITE=$((ANCHO + 2))
+NEGRITA_ESC=$(printf '\033[1;97m')
+GRIS_ESC=$(printf '\033[37m')
+ITEM=$(h4me_item_archivo 1 1234567 "$TMP_TEST/Descargas/mi descarga.iso")
+true_if '[ "$(stk_ancho_texto "$ITEM")" -le "$LIMITE" ]' "fila del selector no desborda"
+true_if '[[ "$ITEM" == *"$NEGRITA_ESC"*"mi descarga.iso"* ]]' "resalta el nombre del archivo"
+true_if '[[ "$ITEM" == *"$GRIS_ESC"*"Descargas"* ]]' "atenuía tamaño y carpeta"
+CHUNK=$(h4me_chunk)
+true_if '[ $((CHUNK + 6)) -le "$ANCHO" ]' "bloque de hex cabe en una línea"
+LINEA_LARGA=$(h4me_info "Un aviso deliberadamente muy largo para comprobar que ninguna línea se parte en dos renglones al reducir el ancho de la terminal")
+true_if '[ "$(stk_ancho_texto "$LINEA_LARGA")" -le "$LIMITE" ]' "avisos recortados al ancho"
+BARRA=$(h4me_barra_coincidencia 60 64)
+true_if '[ "$(stk_ancho_texto "$(printf "%s\n" "$BARRA" | head -n 1)")" -le "$LIMITE" ]' "barra de coincidencia no desborda"
+COLUMNS="$COLUMNS_ORIG"
+
 echo ""
 printf 'RESULTADO: %d PASS, %d FAIL\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

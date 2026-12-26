@@ -62,10 +62,39 @@ h4me_registrar_log() {
 }
 
 # --- UTILIDADES DE UI ---
-h4me_ok()     { pintar "$VERDE_BRILLANTE" "  ✅ $1"; }
-h4me_error()  { pintar "$ROJO_BRILLANTE" "  ❌ $1"; }
-h4me_aviso()  { pintar "$AMARILLO_BRILLANTE" "  ⚠️  $1"; }
-h4me_info()   { pintar "$CIAN_BRILLANTE" "  ℹ️  $1"; }
+
+# Ancho útil de las líneas del panel: deja 2 columnas de margen a cada lado
+# para que ningún borde ni texto se parta en dos renglones.
+h4me_ancho() {
+    local cols
+    cols=$(stk_detectar_columnas)
+    [[ "$cols" =~ ^[0-9]+$ ]] || cols=80
+    cols=$((cols - 4))
+    [ "$cols" -gt 96 ] && cols=96
+    [ "$cols" -lt 20 ] && cols=20
+    printf '%s' "$cols"
+}
+
+# Imprime una línea con 2 espacios de sangría, recortada al ancho útil.
+h4me_linea() {
+    local color="$1" texto="$2" ancho
+    ancho=$(h4me_ancho)
+    pintar "$color" "  $(stk_recortar "$texto" "$ancho")"
+}
+
+h4me_ok()     { h4me_linea "$VERDE_BRILLANTE"    "✅ $1"; }
+h4me_error()  { h4me_linea "$ROJO_BRILLANTE"     "❌ $1"; }
+h4me_aviso()  { h4me_linea "$AMARILLO_BRILLANTE" "⚠️  $1"; }
+h4me_info()   { h4me_linea "$CIAN_BRILLANTE"     "ℹ️  $1"; }
+
+# Fila "Etiqueta: valor" con el valor recortado a la columna disponible.
+h4me_fila() {
+    local etiqueta="$1" valor="$2" color="${3:-$BLANCO}" ancho max
+    ancho=$(h4me_ancho)
+    max=$((ancho - 14))
+    [ "$max" -lt 8 ] && max=8
+    printf '  %-11s %b%s%b\n' "$etiqueta" "$color" "$(stk_recortar "$valor" "$max")" "$RESET"
+}
 
 h4me_tamano_humano() {
     local bytes="${1:-0}"
@@ -232,23 +261,55 @@ h4me_listar_recursivo() {
         | sort -rn | head -n 300 | cut -f2,3
 }
 
+# Fila del selector: el NOMBRE del archivo destaca en negrita al principio,
+# seguido del tamaño y la carpeta atenuados y recortados al ancho del terminal.
+h4me_item_archivo() {
+    local num="$1" tamano="$2" ruta="$3" ancho base dir max_base max_dir
+    base=$(basename -- "$ruta")
+    dir=$(dirname -- "$ruta")
+    [ "$dir" = "." ] && dir="${PWD:-.}"
+    ancho=$(h4me_ancho)
+    max_base=$((ancho - ${#num} - 14))
+    [ "$max_base" -lt 12 ] && max_base=12
+    if [ "${#base}" -gt "$max_base" ]; then
+        base="${base:0:$((max_base - 1))}…"
+    fi
+    max_dir=$((ancho - ${#num} - ${#base} - ${#tamano} - 11))
+    [ "$max_dir" -lt 8 ] && max_dir=8
+    if [ "${#dir}" -gt "$max_dir" ]; then
+        dir="…${dir: -$((max_dir - 1))}"
+    fi
+    printf '%s. %b%s%b  %b%s · %s%b' "$num" \
+        "$BLANCO_NEGRITA" "$base" "$RESET" \
+        "$GRIS_CLARO" "$(h4me_tamano_humano "$tamano")" "$dir" "$RESET"
+}
+
+# Escribe el índice de rutas para que el preview resuelva la línea por número.
+h4me_guardar_rutas() {
+    local archivo="$1"; shift
+    : > "$archivo"
+    printf '%s\n' "$@" > "$archivo"
+}
+
 # Construye el menú numerado y devuelve la ruta elegida (o 1 si cancela).
-h4me_elegir_archivo() {
-    local -a rutas=() lineas=() items=()
-    local tamano ruta sel rc idx extra
-    local preview='bash -c '\''ls -lh -- "$1" 2>/dev/null; file -- "$1" 2>/dev/null'\'' _ {3..}'
+h4me_elegir_archivo() (
+    local -a rutas=() items=()
+    local tamano ruta sel rc idx extra tmp_rutas preview
+    tmp_rutas=$(mktemp "${STK_TMP_DIR:-${TMPDIR:-/tmp}}/hash4me_rutas.XXXXXX") || return 1
+    trap 'rm -f "$tmp_rutas"' EXIT
+    preview="bash -c 'n=\${1%.}; p=\$(sed -n \"\${n}p\" \"\$2\"); [ -f \"\$p\" ] || exit 0; ls -lh -- \"\$p\" 2>/dev/null; file -- \"\$p\" 2>/dev/null' _ {1} '$tmp_rutas'"
 
     while IFS=$'\t' read -r tamano ruta; do
         [ -n "$ruta" ] && [ -f "$ruta" ] || continue
         rutas+=("$ruta")
-        lineas+=("$(h4me_tamano_humano "$tamano")  $ruta")
     done < <(h4me_listar_recientes)
 
     if [ ${#rutas[@]} -eq 0 ]; then
         h4me_aviso "No se encontraron archivos recientes en Descargas/Downloads/\$HOME." >&2
     else
+        h4me_guardar_rutas "$tmp_rutas" "${rutas[@]}"
         for idx in "${!rutas[@]}"; do
-            items+=("$((idx + 1)). ${lineas[$idx]}")
+            items+=("$(h4me_item_archivo "$((idx + 1))" "$(stat -c '%s' -- "${rutas[$idx]}" 2>/dev/null || printf '0')" "${rutas[$idx]}")")
         done
     fi
     extra=${#items[@]}
@@ -287,12 +348,15 @@ h4me_elegir_archivo() {
             while IFS=$'\t' read -r tamano ruta; do
                 [ -n "$ruta" ] && [ -f "$ruta" ] || continue
                 rutas_rec+=("$ruta")
-                items_rec+=("$(( ${#rutas_rec[@]} )). $(h4me_tamano_humano "$tamano")  $ruta")
             done < <(h4me_listar_recursivo "${HOME:-}")
             if [ ${#rutas_rec[@]} -eq 0 ]; then
                 h4me_error "No hay archivos para mostrar." >&2
                 return 1
             fi
+            h4me_guardar_rutas "$tmp_rutas" "${rutas_rec[@]}"
+            for idx in "${!rutas_rec[@]}"; do
+                items_rec+=("$(h4me_item_archivo "$((idx + 1))" "$(stat -c '%s' -- "${rutas_rec[$idx]}" 2>/dev/null || printf '0')" "${rutas_rec[$idx]}")")
+            done
             items_rec+=("$(( ${#rutas_rec[@]} + 1 )). ↩ Volver")
             sel=$(printf '%s\n' "${items_rec[@]}" | stk_fzf_ejecutar "Seleccione" "" "HASH4ME" \
                 --ansi --height=~85% --layout=reverse --no-sort --border=rounded \
@@ -311,17 +375,9 @@ h4me_elegir_archivo() {
             ;;
         *) return 1 ;;
     esac
-}
+)
 
 # --- PRESENTACIÓN VISUAL ---
-
-h4me_ancho() {
-    local ancho
-    ancho=$(stk_detectar_columnas)
-    [[ "$ancho" =~ ^[0-9]+$ ]] || ancho=80
-    [ "$ancho" -gt 100 ] && ancho=100
-    printf '%s' "$ancho"
-}
 
 h4me_fechas() {
     stat -c '%y' -- "$1" 2>/dev/null | cut -d'.' -f1 || printf 'N/D'
@@ -329,6 +385,16 @@ h4me_fechas() {
 
 h4me_duracion() {
     awk -v s="${1:-0}" 'BEGIN { printf "%.1f s", s }'
+}
+
+# Ancho de cada bloque de hex, garantizando que quepa en una sola línea.
+h4me_chunk() {
+    local ancho chunk
+    ancho=$(h4me_ancho)
+    chunk=$((ancho - 6))
+    [ "$chunk" -gt 64 ] && chunk=64
+    [ "$chunk" -lt 8 ] && chunk=8
+    printf '%s' "$chunk"
 }
 
 # Imprime el hex en bloques legibles y coloreados, ajustados al ancho del terminal.
@@ -379,20 +445,26 @@ h4me_contar_iguales() {
     printf '%d' "$iguales"
 }
 
-# Barra visual de coincidencia + resumen de caracteres iguales.
+# Barra visual de coincidencia + resumen de caracteres iguales (sin desbordar).
 h4me_barra_coincidencia() {
-    local iguales="$1" total="$2" pct llenas vacias barra="" i
+    local iguales="$1" total="$2" pct llenas vacias barra="" resumen barlen ancho i
+    ancho=$(h4me_ancho)
     [ "$total" -gt 0 ] || total=1
     pct=$(( iguales * 100 / total ))
-    llenas=$(( pct / 5 ))
-    vacias=$(( 20 - llenas ))
+    resumen="  ${pct}% · ${iguales}/${total} caracteres idénticos"
+    [ "$ancho" -lt 60 ] && resumen="  ${pct}% (${iguales}/${total})"
+    barlen=$(( ancho - 3 - ${#resumen} ))
+    [ "$barlen" -gt 20 ] && barlen=20
+    [ "$barlen" -lt 4 ] && barlen=4
+    llenas=$(( pct * barlen / 100 ))
+    vacias=$(( barlen - llenas ))
     for (( i = 0; i < llenas; i++ )); do barra+='█'; done
     for (( i = 0; i < vacias; i++ )); do barra+='░'; done
     if [ "$iguales" = "$total" ]; then
-        printf '   %b%s%b  %d%% · %d/%d caracteres idénticos\n' "$VERDE" "$barra" "$RESET" "$pct" "$iguales" "$total"
+        printf '   %b%s%b%s\n' "$VERDE" "$barra" "$RESET" "$resumen"
     else
-        printf '   %b%s%b  %d%% · %d/%d caracteres idénticos\n' "$ROJO" "$barra" "$RESET" "$pct" "$iguales" "$total"
-        h4me_aviso "Cualquier carácter distinto invalida el archivo; no hay coincidencia parcial."
+        printf '   %b%s%b%s\n' "$ROJO" "$barra" "$RESET" "$resumen"
+        h4me_aviso "Cualquier diferencia invalida el archivo."
     fi
 }
 
@@ -401,18 +473,16 @@ h4me_panel_calculado() {
     local archivo="$1" algoritmo="$2" calculado="$3" segundos="$4"
     local ancho chunk
     ancho=$(h4me_ancho)
-    chunk=64
-    [ $((chunk + 6)) -gt "$ancho" ] && chunk=$((ancho - 6))
-    [ "$chunk" -lt 16 ] && chunk=16
+    chunk=$(h4me_chunk)
     echo ""
     pintar "$CIAN" "  $(stk_repetir '━' "$ancho")"
-    pintar "$AZUL_BRILLANTE" "  🔎 HASH CALCULADO · ${algoritmo^^}"
+    h4me_linea "$AZUL_BRILLANTE" "🔎 HASH CALCULADO · ${algoritmo^^}"
     pintar "$CIAN" "  $(stk_repetir '━' "$ancho")"
-    printf '  %-11s %s\n' "Archivo:" "$(basename -- "$archivo")"
-    printf '  %-11s %s\n' "Tamaño:" "$(h4me_tamano_humano "$(stat -c '%s' -- "$archivo" 2>/dev/null || printf '0')") · $(h4me_fechas "$archivo")"
-    printf '  %-11s %s\n' "Tiempo:" "$(h4me_duracion "$segundos")"
+    h4me_fila "Archivo:" "$(basename -- "$archivo")" "$BLANCO_NEGRITA"
+    h4me_fila "Tamaño:" "$(h4me_tamano_humano "$(stat -c '%s' -- "$archivo" 2>/dev/null || printf '0')") · $(h4me_fechas "$archivo")" "$GRIS_CLARO"
+    h4me_fila "Tiempo:" "$(h4me_duracion "$segundos")" "$GRIS_CLARO"
     pintar "$AZUL_OSCURO" "  $(stk_repetir '─' "$ancho")"
-    printf '  %s (%d caracteres hex):\n' "${algoritmo^^}" "${#calculado}"
+    h4me_linea "$CIAN" "${algoritmo^^} (${#calculado} caracteres hex):"
     h4me_formatear_hex "$calculado" "$chunk" "$CIAN_BRILLANTE"
     pintar "$CIAN" "  $(stk_repetir '━' "$ancho")"
 }
@@ -422,29 +492,27 @@ h4me_panel_comparacion() {
     local archivo="$1" algoritmo="$2" calculado="$3" esperados="$4" origen="$5" segundos="$6"
     local ancho chunk principal otras iguales fecha
     ancho=$(h4me_ancho)
-    chunk=64
-    [ $((chunk + 6)) -gt "$ancho" ] && chunk=$((ancho - 6))
-    [ "$chunk" -lt 16 ] && chunk=16
+    chunk=$(h4me_chunk)
     fecha=$(h4me_fechas "$archivo")
     principal=$(printf '%s\n' "$esperados" | grep -v '^$' | head -n 1)
     otras=$(printf '%s\n' "$esperados" | grep -v '^$' | tail -n +2 | grep -c '^')
     echo ""
     pintar "$CIAN" "  $(stk_repetir '━' "$ancho")"
-    pintar "$AZUL_BRILLANTE" "  🔐 COMPARACIÓN DE HASH · ${algoritmo^^}"
+    h4me_linea "$AZUL_BRILLANTE" "🔐 COMPARACIÓN DE HASH · ${algoritmo^^}"
     pintar "$CIAN" "  $(stk_repetir '━' "$ancho")"
-    printf '  %-11s %s\n' "Archivo:" "$(basename -- "$archivo")"
-    printf '  %-11s %s\n' "Ruta:" "$(stk_recortar "$archivo" "$((ancho - 15))")"
-    printf '  %-11s %s\n' "Tamaño:" "$(h4me_tamano_humano "$(stat -c '%s' -- "$archivo" 2>/dev/null || printf '0')") · Modificado: $fecha"
-    printf '  %-11s %s\n' "Algoritmo:" "${algoritmo^^} (${#calculado} caracteres hex)"
-    printf '  %-11s %s\n' "Esperado:" "$origen$( [ "${otras:-0}" -gt 0 ] && printf ' · %s hash(es) más comparados' "$otras" )"
+    h4me_fila "Archivo:" "$(basename -- "$archivo")" "$BLANCO_NEGRITA"
+    h4me_fila "Ruta:" "$archivo" "$GRIS_CLARO"
+    h4me_fila "Tamaño:" "$(h4me_tamano_humano "$(stat -c '%s' -- "$archivo" 2>/dev/null || printf '0')") · Modificado: $fecha" "$GRIS_CLARO"
+    h4me_fila "Algoritmo:" "${algoritmo^^} (${#calculado} caracteres hex)"
+    h4me_fila "Esperado:" "$origen$( [ "${otras:-0}" -gt 0 ] && printf ' · %s hash(es) más' "$otras" )" "$GRIS_CLARO"
     pintar "$AZUL_OSCURO" "  $(stk_repetir '─' "$ancho")"
-    printf '  %s\n' "  CALCULADO:"
+    h4me_linea "$CIAN" "CALCULADO:"
     h4me_formatear_hex "$calculado" "$chunk" "$CIAN_BRILLANTE"
-    printf '  %s\n' "  ESPERADO:"
+    h4me_linea "$CIAN" "ESPERADO:"
     h4me_formatear_hex "$principal" "$chunk" "$AMARILLO_BRILLANTE"
     if [ "${#calculado}" = "${#principal}" ]; then
         pintar "$AZUL_OSCURO" "  $(stk_repetir '─' "$ancho")"
-        printf '  %s\n' "  COMPARACIÓN CARÁCTER A CARÁCTER (· igual / ^ distinto):"
+        h4me_linea "$CIAN" "COMPARACIÓN (· igual / ^ distinto):"
         h4me_formatear_marcas "$calculado" "$principal" "$chunk"
         iguales=$(h4me_contar_iguales "$calculado" "$principal")
         h4me_barra_coincidencia "$iguales" "${#calculado}"
@@ -473,7 +541,7 @@ h4me_comparar() {
 
     [ "$saltados" -gt 0 ] && h4me_aviso "$saltados hash(es) de otro algoritmo ignorados."
     case "$algoritmo" in
-        md5|sha1) h4me_aviso "${algoritmo^^} solo garantiza integridad básica; usa SHA256/SHA512 si el sitio los ofrece." ;;
+        md5|sha1) h4me_aviso "${algoritmo^^} es débil: usa SHA256/SHA512 si está disponible." ;;
     esac
 
     if [ "$coincide" = true ]; then
