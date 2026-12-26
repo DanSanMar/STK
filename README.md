@@ -136,6 +136,7 @@ El script lee las variables de `/etc/os-release` con lógica de caída escalonad
 </div>
 
 ### 🧹 Mantenimiento, Tareas y Copias de Seguridad
+* **Comprobador de hash de descargas (HASH4ME):** `hash4me.sh` verifica la integridad de cualquier descarga en tres pasos: elegir archivo con FZF (recientes en Descargas/Downloads/$HOME, ruta manual o búsqueda recursiva), calcular el hash con barra de progreso y pegar el hash esperado (a mano o automáticamente desde el portapapeles si hay `wl-paste`/`xclip`/`xsel`). Detecta el algoritmo por la longitud del hash (MD5, SHA1, SHA224, SHA256, SHA384, SHA512), acepta formatos habituales (`sha256: <hex>`, `SHA256 (archivo) = <hex>`, `<hex>  archivo` o ficheros `.sha256` multilínea), compara solo el hex y muestra ✅ COINCIDE / ❌ NO COINCIDE. Solo lectura, avisa si se usa MD5/SHA1 y registra el resultado en la bitácora. Se accede desde **Herramientas → 6. Comprobar hash de descargas** o con `bash hash4me.sh archivo [hash]` (devuelve `0` si coincide, `1` si no).
 * **Desbloqueo guiado de gestores (UNLOCK4ME):** Cuando `apt`/dpkg, `dnf`, `pacman`, `zypper`, `apk` o `rpm-ostree` quedan bloqueados, muestra un asistente paso a paso con la cabecera compartida de STK: diagnóstico (procesos, locks, usuario, estado y tiempo), espera de 60 s, `TERM` → `KILL` con confirmación `s/N`, retirada de locks huérfanos, reparación específica del gestor (`dpkg --configure -a`, `apt-get -f install`, `dnf check`, `rpm --rebuilddb`, `pacman -Qkk`, `zypper verify`, `apk fix`) y verificación final. Tras una verificación con avisos identifica los paquetes implicados y ofrece reinstalarlos de forma guiada. La reparación se delega en REPAIR4ME, que guarda sus informes en `/var/log/repair4me/`. Requiere root; sin TTY solo informa. Todo queda en la bitácora. El asistente completo se accede desde **Mantenimiento → 5. Desbloqueo guiado de gestores** o con `-U, --unlock`; desde **Software y actualizaciones → 2. Reparar gestor** se abre directamente REPAIR4ME.
 * **Limpieza segura (modo auto):** Solo cachés del gestor, logs del journal con más de 7 días y miniaturas sin uso; no desinstala paquetes ni toca papeleras ni archivos personales. Muestra siempre lo que va a hacer.
 * **Limpieza completa (menú / `-c`):** Añade `autoremove` (sin `--purge`), paquetes huérfanos y vaciado de papeleras, este último con confirmación explícita e irreversible.
@@ -204,7 +205,10 @@ Si ya has clonado STK, ejecuta `sudo ./stk.sh` y elige `s` cuando falten herrami
 
 ## 📝 Registro de Cambios
 
-### 📝 v7.1.30 (Actual)
+### 📝 v7.2.2 (Actual)
+* **Nuevo módulo HASH4ME (`hash4me.sh`):** gestor directo de comprobación de hash de descargas. Selecciona el archivo con FZF, calcula el hash con progreso y compara contra el hash pegado manualmente o detectado en el portapapeles. Detecta el algoritmo automáticamente por la longitud (MD5/SHA1/SHA224/SHA256/SHA384/SHA512), tolera los formatos habituales de sitios web y ficheros de sumas, y muestra un veredicto claro sin modificar el archivo. Integrado en **Herramientas → 6** y con modo directo `bash hash4me.sh archivo [hash]`.
+
+### 📝 v7.1.30
 * **Incidencias bien clasificadas:** Las líneas de progreso, contadores `(5/5) actualizando …`, barras de descarga y nombres de paquetes ya no se cuentan como incidencias. El caso que hacía aparecer `python-filelock` como error está corregido: `lock`/`bloqueado` solo se buscan como palabra completa.
 * **Mensaje más honesto:** El aviso pasa a decir «aviso(s) real(es) detectado(s) en la salida» y el resumen «Errores/avisos reales de la actualización», en vez de «incidencias registradas».
 

@@ -82,9 +82,9 @@ seteo=$(grep -nHE '^set -[eu]' "${TODOS[@]}")
 [ -z "$seteo" ] && ok "sin set -e/set -u" || mal "set -e/set -u detectado: $seteo"
 
 # 8. Scripts externos que consumen la capa de UI compartida
-EXTERNOS=("$DIR/dash4me.sh" "$DIR/stop4me.sh" "$DIR/stk_cron.sh")
-MINIMOS=(11 20 31)
-for i in 0 1 2; do
+EXTERNOS=("$DIR/dash4me.sh" "$DIR/stop4me.sh" "$DIR/stk_cron.sh" "$DIR/hash4me.sh")
+MINIMOS=(11 20 31 15)
+for i in 0 1 2 3; do
     f="${EXTERNOS[$i]}"
     nombre=$(basename "$f")
     if [ ! -r "$f" ]; then

@@ -3233,6 +3233,7 @@ ejecutar_localscan4me()  { stk_ejecutar_modulo "localscan4me"  "normal" "$@"; }
 ejecutar_localnmap4me()  { stk_ejecutar_modulo "localnmap4me"  "normal" "$@"; }
 ejecutar_unlock4me() { stk_ejecutar_modulo "unlock4me" "normal" "$@"; }
 ejecutar_repair4me() { stk_ejecutar_modulo "repair4me" "normal" "$@"; }
+ejecutar_hash4me()      { stk_ejecutar_modulo "hash4me"      "normal" "$@"; }
 ejecutar_stk_cron()     { stk_ejecutar_modulo "stk_cron"     "normal" "$@"; }
 
 menu() {

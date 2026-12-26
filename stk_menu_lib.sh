@@ -362,11 +362,21 @@ menu_mantenimiento() {
                     printf "\033[32mUso:\033[0m UNLOCK4ME, guiado y multi-distro. Requiere root.\n"
                     ;;
                 6)
+                    printf "\033[1;36m🔐 COMPROBAR HASH DE DESCARGAS\033[0m\n\n"
+                    printf "Verificador rápido de integridad (HASH4ME).\n\n"
+                    printf "\033[33mHace:\033[0m\n"
+                    printf "  • Selecciona el archivo descargado con FZF\n"
+                    printf "  • Detecta el algoritmo por la longitud del hash pegado\n"
+                    printf "  • Compara manual o desde el portapapeles (S/MD5, SHA1/256/512)\n"
+                    printf "  • Muestra ✅ COINCIDE o ❌ NO COINCIDE y lo registra en la bitácora\n\n"
+                    printf "\033[32mUso:\033[0m Comprobar ISOs, paquetes y descargas antes de instalarlos.\n"
+                    ;;
+                7)
                     printf "\033[1;36m↩ VOLVER\033[0m\n\n"
                     printf "Regresa al menú principal.\n"
                     ;;
             esac'
-        accion=$(echo -e "1. 🧹 Limpieza auto\n2. ✋ Limpieza manual\n3. 🔄 Rotar logs\n4. 🔧 Diagnóstico de STK\n5. 🔓 Desbloqueo guiado de gestores\n6. ↩ Volver" | \
+        accion=$(echo -e "1. 🧹 Limpieza auto\n2. ✋ Limpieza manual\n3. 🔄 Rotar logs\n4. 🔧 Diagnóstico de STK\n5. 🔓 Desbloqueo guiado de gestores\n6. 🔐 Comprobar hash de descargas (HASH4ME)\n7. ↩ Volver" | \
             stk_fzf preview "Seleccione" "HERRAMIENTAS" "$preview_mant")
         if [[ $? -ne 0 || "$accion" == *"Volver"* ]]; then break; fi
         case ${accion%%.*} in
@@ -375,6 +385,7 @@ menu_mantenimiento() {
             3) rotar_logs ;;
             4) stk_limpiar; mostrar_logo; stk_diagnostico; stk_volver_menu ;;
             5) ejecutar_unlock4me ;;
+            6) ejecutar_hash4me ;;
         esac
     done
 }
