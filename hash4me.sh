@@ -313,6 +313,145 @@ h4me_elegir_archivo() {
     esac
 }
 
+# --- PRESENTACIÓN VISUAL ---
+
+h4me_ancho() {
+    local ancho
+    ancho=$(stk_detectar_columnas)
+    [[ "$ancho" =~ ^[0-9]+$ ]] || ancho=80
+    [ "$ancho" -gt 100 ] && ancho=100
+    printf '%s' "$ancho"
+}
+
+h4me_fechas() {
+    stat -c '%y' -- "$1" 2>/dev/null | cut -d'.' -f1 || printf 'N/D'
+}
+
+h4me_duracion() {
+    awk -v s="${1:-0}" 'BEGIN { printf "%.1f s", s }'
+}
+
+# Imprime el hex en bloques legibles y coloreados, ajustados al ancho del terminal.
+h4me_formatear_hex() {
+    local hex="$1" chunk="$2" color="${3:-$CIAN_BRILLANTE}" resto parte
+    resto="$hex"
+    while [ -n "$resto" ]; do
+        parte=${resto:0:chunk}
+        resto=${resto:chunk}
+        printf '   %b%b%b\n' "$color" "$parte" "$RESET"
+    done
+}
+
+# Línea de marcas alineada: '·' verde si coincide, '^' rojo si difiere.
+h4me_linea_marcas() {
+    local a="$1" b="$2" i marca color="" actual="" run="" salida=""
+    for (( i = 0; i < ${#a}; i++ )); do
+        if [ "${a:i:1}" = "${b:i:1}" ]; then
+            marca='·'; color="$VERDE"
+        else
+            marca='^'; color="$ROJO_BRILLANTE"
+        fi
+        if [ "$color" != "$actual" ]; then
+            [ -n "$actual" ] && salida+="${actual}${run}${RESET}"
+            actual="$color"; run="$marca"
+        else
+            run+="$marca"
+        fi
+    done
+    [ -n "$actual" ] && salida+="${actual}${run}${RESET}"
+    printf '%b' "$salida"
+}
+
+h4me_formatear_marcas() {
+    local a="$1" b="$2" chunk="$3" off
+    for (( off = 0; off < ${#a}; off += chunk )); do
+        printf '   %s\n' "$(h4me_linea_marcas "${a:off:chunk}" "${b:off:chunk}")"
+    done
+}
+
+# Número de caracteres iguales en la misma posición (solo longitudes iguales).
+h4me_contar_iguales() {
+    local a="$1" b="$2" i iguales=0
+    [ "${#a}" = "${#b}" ] || { printf '0'; return 1; }
+    for (( i = 0; i < ${#a}; i++ )); do
+        [ "${a:i:1}" = "${b:i:1}" ] && iguales=$((iguales + 1))
+    done
+    printf '%d' "$iguales"
+}
+
+# Barra visual de coincidencia + resumen de caracteres iguales.
+h4me_barra_coincidencia() {
+    local iguales="$1" total="$2" pct llenas vacias barra="" i
+    [ "$total" -gt 0 ] || total=1
+    pct=$(( iguales * 100 / total ))
+    llenas=$(( pct / 5 ))
+    vacias=$(( 20 - llenas ))
+    for (( i = 0; i < llenas; i++ )); do barra+='█'; done
+    for (( i = 0; i < vacias; i++ )); do barra+='░'; done
+    if [ "$iguales" = "$total" ]; then
+        printf '   %b%s%b  %d%% · %d/%d caracteres idénticos\n' "$VERDE" "$barra" "$RESET" "$pct" "$iguales" "$total"
+    else
+        printf '   %b%s%b  %d%% · %d/%d caracteres idénticos\n' "$ROJO" "$barra" "$RESET" "$pct" "$iguales" "$total"
+        h4me_aviso "Cualquier carácter distinto invalida el archivo; no hay coincidencia parcial."
+    fi
+}
+
+# Tarjeta que muestra el hash calculado en cuanto se elige el archivo.
+h4me_panel_calculado() {
+    local archivo="$1" algoritmo="$2" calculado="$3" segundos="$4"
+    local ancho chunk
+    ancho=$(h4me_ancho)
+    chunk=64
+    [ $((chunk + 6)) -gt "$ancho" ] && chunk=$((ancho - 6))
+    [ "$chunk" -lt 16 ] && chunk=16
+    echo ""
+    pintar "$CIAN" "  $(stk_repetir '━' "$ancho")"
+    pintar "$AZUL_BRILLANTE" "  🔎 HASH CALCULADO · ${algoritmo^^}"
+    pintar "$CIAN" "  $(stk_repetir '━' "$ancho")"
+    printf '  %-11s %s\n' "Archivo:" "$(basename -- "$archivo")"
+    printf '  %-11s %s\n' "Tamaño:" "$(h4me_tamano_humano "$(stat -c '%s' -- "$archivo" 2>/dev/null || printf '0')") · $(h4me_fechas "$archivo")"
+    printf '  %-11s %s\n' "Tiempo:" "$(h4me_duracion "$segundos")"
+    pintar "$AZUL_OSCURO" "  $(stk_repetir '─' "$ancho")"
+    printf '  %s (%d caracteres hex):\n' "${algoritmo^^}" "${#calculado}"
+    h4me_formatear_hex "$calculado" "$chunk" "$CIAN_BRILLANTE"
+    pintar "$CIAN" "  $(stk_repetir '━' "$ancho")"
+}
+
+# Panel comparativo completo: metadatos, ambos hashes, marcas, barra y veredicto.
+h4me_panel_comparacion() {
+    local archivo="$1" algoritmo="$2" calculado="$3" esperados="$4" origen="$5" segundos="$6"
+    local ancho chunk principal otras iguales fecha
+    ancho=$(h4me_ancho)
+    chunk=64
+    [ $((chunk + 6)) -gt "$ancho" ] && chunk=$((ancho - 6))
+    [ "$chunk" -lt 16 ] && chunk=16
+    fecha=$(h4me_fechas "$archivo")
+    principal=$(printf '%s\n' "$esperados" | grep -v '^$' | head -n 1)
+    otras=$(printf '%s\n' "$esperados" | grep -v '^$' | tail -n +2 | grep -c '^')
+    echo ""
+    pintar "$CIAN" "  $(stk_repetir '━' "$ancho")"
+    pintar "$AZUL_BRILLANTE" "  🔐 COMPARACIÓN DE HASH · ${algoritmo^^}"
+    pintar "$CIAN" "  $(stk_repetir '━' "$ancho")"
+    printf '  %-11s %s\n' "Archivo:" "$(basename -- "$archivo")"
+    printf '  %-11s %s\n' "Ruta:" "$(stk_recortar "$archivo" "$((ancho - 15))")"
+    printf '  %-11s %s\n' "Tamaño:" "$(h4me_tamano_humano "$(stat -c '%s' -- "$archivo" 2>/dev/null || printf '0')") · Modificado: $fecha"
+    printf '  %-11s %s\n' "Algoritmo:" "${algoritmo^^} (${#calculado} caracteres hex)"
+    printf '  %-11s %s\n' "Esperado:" "$origen$( [ "${otras:-0}" -gt 0 ] && printf ' · %s hash(es) más comparados' "$otras" )"
+    pintar "$AZUL_OSCURO" "  $(stk_repetir '─' "$ancho")"
+    printf '  %s\n' "  CALCULADO:"
+    h4me_formatear_hex "$calculado" "$chunk" "$CIAN_BRILLANTE"
+    printf '  %s\n' "  ESPERADO:"
+    h4me_formatear_hex "$principal" "$chunk" "$AMARILLO_BRILLANTE"
+    if [ "${#calculado}" = "${#principal}" ]; then
+        pintar "$AZUL_OSCURO" "  $(stk_repetir '─' "$ancho")"
+        printf '  %s\n' "  COMPARACIÓN CARÁCTER A CARÁCTER (· igual / ^ distinto):"
+        h4me_formatear_marcas "$calculado" "$principal" "$chunk"
+        iguales=$(h4me_contar_iguales "$calculado" "$principal")
+        h4me_barra_coincidencia "$iguales" "${#calculado}"
+    fi
+    pintar "$CIAN" "  $(stk_repetir '━' "$ancho")"
+}
+
 # --- COMPARACIÓN Y VEREDICTO ---
 
 # Compara el hash calculado con todos los esperados del mismo algoritmo.
@@ -332,11 +471,6 @@ h4me_comparar() {
         fi
     done <<< "$esperados"
 
-    printf '%s\n' "  Archivo   : $archivo"
-    printf '%s\n' "  Tamaño    : $(h4me_tamano_humano "$(stat -c '%s' -- "$archivo" 2>/dev/null || printf '0')")"
-    printf '%s\n' "  Algoritmo : ${algoritmo^^}"
-    printf '%s\n' "  Calculado : $calculado"
-    printf '%s\n' "  Esperado  : $(printf '%s\n' "$esperados" | grep -v '^$' | tr '\n' ' ' | sed 's/ *$//')"
     [ "$saltados" -gt 0 ] && h4me_aviso "$saltados hash(es) de otro algoritmo ignorados."
     case "$algoritmo" in
         md5|sha1) h4me_aviso "${algoritmo^^} solo garantiza integridad básica; usa SHA256/SHA512 si el sitio los ofrece." ;;
@@ -352,12 +486,23 @@ h4me_comparar() {
     return 1
 }
 
+# Algoritmo más fuerte entre una lista de hashes (SHA512 > ... > MD5).
+h4me_algoritmo_de_lista() {
+    local hashes="$1" h a
+    local -a algs=()
+    while IFS= read -r h; do
+        a=$(h4me_algoritmo_por_longitud "$h") && algs+=("$a")
+    done <<< "$hashes"
+    [ ${#algs[@]} -gt 0 ] || return 1
+    h4me_algoritmo_fuerte "${algs[@]}"
+}
+
 # Verificación completa de un archivo. Si se pasa el hash esperado, modo directo
 # sin preguntas (útil desde terminal/scripts: 0 = coincide, 1 = no coincide).
 h4me_verificar() {
-    local archivo="$1" esperado_arg="${2:-}" hashes="" algoritmo="" calculado=""
-    local clipboard="" usar="" respuesta="" rc=0 a
-    local -a algs=()
+    local archivo="$1" esperado_arg="${2:-}" hashes="" clipboard="" clip_hashes=""
+    local algoritmo="" algoritmo_ini="" calculado="" usar="" respuesta="" origen=""
+    local inicio fin segundos rc=0
 
     if [ ! -f "$archivo" ] || [ ! -r "$archivo" ]; then
         h4me_error "Archivo no encontrado o ilegible: $archivo"
@@ -365,31 +510,17 @@ h4me_verificar() {
         return 1
     fi
 
+    inicio=$(date +%s)
     if [ -n "$esperado_arg" ]; then
         hashes=$(h4me_extraer_hashes "$esperado_arg")
         [ -n "$hashes" ] || { h4me_error "El hash indicado no tiene un formato válido."; return 1; }
+        origen="argumento"
+        algoritmo=$(h4me_algoritmo_de_lista "$hashes")
     elif [ -t 0 ] && : </dev/tty 2>/dev/null; then
         clipboard=$(h4me_portapapeles_leer 2>/dev/null)
-        if [ -n "$clipboard" ]; then
-            hashes=$(h4me_extraer_hashes "$clipboard")
-        fi
-        if [ -n "$hashes" ]; then
-            h4me_info "Hash detectado en el portapapeles: $(printf '%s\n' "$hashes" | head -n 1)"
-            printf '%b' "${AMARILLO}➤ ¿Usar el hash del portapapeles? [S/n]: ${RESET}" >&2
-            IFS= read -r respuesta </dev/tty || respuesta=""
-            case "${respuesta,,}" in
-                ''|s|si|sí) usar="si" ;;
-                *) usar="no" ;;
-            esac
-            [ "$usar" = "no" ] && hashes=""
-        fi
-        if [ -z "$hashes" ]; then
-            printf '%b' "${AMARILLO}➤ Pega el hash esperado (Enter=cancelar): ${RESET}" >&2
-            IFS= read -r respuesta </dev/tty || respuesta=""
-            [ -z "$respuesta" ] && { h4me_aviso "Cancelado."; return 1; }
-            hashes=$(h4me_extraer_hashes "$respuesta")
-            [ -n "$hashes" ] || { h4me_error "No se reconoció ningún hash válido (MD5/SHA1/SHA224/SHA256/SHA384/SHA512)."; return 1; }
-        fi
+        [ -n "$clipboard" ] && clip_hashes=$(h4me_extraer_hashes "$clipboard")
+        algoritmo=$(h4me_algoritmo_de_lista "$clip_hashes")
+        [ -n "$algoritmo" ] || algoritmo="sha256"
     else
         # Sin TTY ni hash esperado: actúa como calculadora de SHA256.
         calculado=$(h4me_calcular_hash "$archivo" sha256) || { h4me_error "No se pudo calcular el hash."; return 1; }
@@ -397,17 +528,46 @@ h4me_verificar() {
         return 0
     fi
 
-    while IFS= read -r h; do
-        a=$(h4me_algoritmo_por_longitud "$h") && algs+=("$a")
-    done <<< "$hashes"
-    algoritmo=$(h4me_algoritmo_fuerte "${algs[@]}")
-    [ -n "$algoritmo" ] || { h4me_error "No se pudo determinar el algoritmo."; return 1; }
-
-    calculado=$(h4me_calcular_con_progreso "$archivo" "$algoritmo") || {
-        h4me_error "No se pudo calcular ${algoritmo^^}; comprueba que exista ${algoritmo}sum, shasum u openssl."
+    algoritmo_ini="$algoritmo"
+    calculado=$(h4me_calcular_con_progreso "$archivo" "$algoritmo_ini") || {
+        h4me_error "No se pudo calcular ${algoritmo_ini^^}; comprueba que exista ${algoritmo_ini}sum, shasum u openssl."
         return 1
     }
-    echo ""
+    fin=$(date +%s)
+    segundos=$((fin - inicio))
+    [ -z "$esperado_arg" ] && h4me_panel_calculado "$archivo" "$algoritmo_ini" "$calculado" "$segundos"
+
+    if [ -z "$esperado_arg" ]; then
+        if [ -n "$clip_hashes" ]; then
+            h4me_info "Hash detectado en el portapapeles ($(h4me_algoritmo_de_lista "$clip_hashes" | tr '[:lower:]' '[:upper:]'))."
+            printf '%b' "${AMARILLO}➤ ¿Usar el hash del portapapeles? [S/n]: ${RESET}" >&2
+            IFS= read -r respuesta </dev/tty || respuesta=""
+            case "${respuesta,,}" in
+                ''|s|si|sí) hashes="$clip_hashes"; origen="portapapeles" ;;
+            esac
+        fi
+        if [ -z "$hashes" ]; then
+            printf '%b' "${AMARILLO}➤ Pega el hash esperado (Enter=cancelar): ${RESET}" >&2
+            IFS= read -r respuesta </dev/tty || respuesta=""
+            [ -z "$respuesta" ] && { h4me_aviso "Cancelado."; return 1; }
+            hashes=$(h4me_extraer_hashes "$respuesta")
+            [ -n "$hashes" ] || { h4me_error "No se reconoció ningún hash válido (MD5/SHA1/SHA224/SHA256/SHA384/SHA512)."; return 1; }
+            origen="pegado a mano"
+        fi
+        algoritmo=$(h4me_algoritmo_de_lista "$hashes")
+        [ -n "$algoritmo" ] || { h4me_error "No se pudo determinar el algoritmo."; return 1; }
+        if [ "$algoritmo" != "$algoritmo_ini" ]; then
+            inicio=$(date +%s)
+            calculado=$(h4me_calcular_con_progreso "$archivo" "$algoritmo") || {
+                h4me_error "No se pudo calcular ${algoritmo^^}; comprueba que exista ${algoritmo}sum, shasum u openssl."
+                return 1
+            }
+            fin=$(date +%s)
+            segundos=$((fin - inicio))
+        fi
+    fi
+
+    h4me_panel_comparacion "$archivo" "$algoritmo" "$calculado" "$hashes" "$origen" "$segundos"
     h4me_comparar "$archivo" "$calculado" "$algoritmo" "$hashes"
     rc=$?
     echo ""
