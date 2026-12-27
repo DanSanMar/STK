@@ -1435,6 +1435,11 @@ modo_auto() {
     echo -e "${AMARILLO}➤ Historial de actualizaciones:${RESET} ${BLANCO}Información → Historial de actualizaciones${RESET}"
     if [ -n "${ACT_LOG_DETALLE:-}" ] && [ -s "$ACT_LOG_DETALLE" ]; then
         echo -e "${AMARILLO}➤ Detalle de esta actualización:${RESET} ${BLANCO}${ACT_LOG_DETALLE}${RESET}"
+        if grep -qE 'existe en el sistema de archivos|exists in filesystem' "$ACT_LOG_DETALLE" 2>/dev/null; then
+            echo -e "${ROJO_BRILLANTE}⚠️  Conflicto de archivos detectado en pacman.${RESET}"
+            echo -e "   ${AMARILLO}Repáralo en: Software → 2. Reparar gestor → 2. Resolver conflictos de archivos${RESET}"
+            echo -e "   ${GRIS_CLARO}o ejecuta: sudo stk.sh -C${RESET}"
+        fi
     fi
 
     if [ -n "${ACT_LOG_DETALLE:-}" ] && [ -s "$ACT_LOG_DETALLE" ]; then
@@ -3523,6 +3528,10 @@ case "$1" in
 
     -U|--unlock|unlock4me)
         ejecutar_unlock4me
+        ;;
+
+    -C|--conflictos|conflictos)
+        ejecutar_repair4me --conflictos
         ;;
 
     -d|--diagnostico)

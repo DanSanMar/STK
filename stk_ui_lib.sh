@@ -4,7 +4,7 @@
 # ==============================================================================
 
 # Versión única del ecosistema STK. Cada módulo añade su sufijo al mostrarla.
-STK_VERSION="7.2.4"
+STK_VERSION="7.2.5"
 
 # Valores por defecto para módulos que no definen la paleta completa.
 NEGRITA="${NEGRITA:-\e[1m}"
@@ -371,6 +371,7 @@ mostrar_ayuda() {
     echo -e "  ${VERDE}-A, --auto${RESET}             Ejecuta el modo automático directo y seguro (update, limpieza, auditoría, servicios)."
     echo -e "  ${VERDE}-D, --disk${RESET}             Abre el análisis y monitorización del disco (HARD4ME)."
     echo -e "  ${VERDE}-U, --unlock${RESET}           Desbloqueo guiado de gestores de paquetes (UNLOCK4ME)."
+    echo -e "  ${VERDE}-C, --conflictos${RESET}        Resuelve conflictos de archivos de pacman (REPAIR4ME)."
     echo -e "  ${VERDE}-v, --version${RESET}          Muestra la versión del script y sale."
     echo -e "  ${VERDE}-h, --help, ayuda${RESET}      Muestra este mensaje de ayuda."
     echo ""

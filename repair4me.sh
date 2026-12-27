@@ -851,6 +851,387 @@ reparar_gestor() {
     [ "$gestor" = pacman ] && ofrecer_limpieza_cache_pacman
 }
 
+# ==============================================================================
+# PACMAN: MENÚ GUIADO PARA CONFLICTOS DE ARCHIVOS ("existe en el sistema...")
+# ==============================================================================
+# No se basa en -Qkk (que solo revisa paquetes instalados), sino en el error
+# de transacción de pacman. Antes de tocar nada: clasifica cada ruta con
+# pacman -Qo, hace copia de seguridad verificable y pide confirmación explícita.
+# Al terminar correctamente, pregunta si se quiere borrar el backup.
+# ==============================================================================
+
+# Extrae pares "paquete|ruta" de los mensajes de conflicto de pacman.
+# Acepta tanto "existe en el sistema de archivos" como "exists in filesystem",
+# y el formato agrupado (el paquete en una línea y las rutas en las siguientes).
+rutas_conflicto_pacman() {
+    awk '
+        function limpiar(s) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", s); return s }
+        {
+            linea = $0
+            sub(/^error: /, "", linea)
+            if (linea ~ /^[a-zA-Z0-9@._+-]+: .*(existe en el sistema de archivos|exists in filesystem)/) {
+                pos = index(linea, ": ")
+                pkg = substr(linea, 1, pos - 1)
+                ruta = substr(linea, pos + 2)
+                sub(/ .*(existe en el sistema de archivos|exists in filesystem).*/, "", ruta)
+                ruta = limpiar(ruta)
+                if (ruta ~ /^\//) print pkg "|" ruta
+                siguiente = 1
+                next
+            }
+            if (siguiente && linea ~ /^[[:space:]]*\/[^[:space:]]+/) {
+                ruta = limpiar(linea); sub(/ .*/, "", ruta)
+                if (ruta ~ /^\//) print pkg "|" ruta
+                next
+            }
+            siguiente = 0
+        }
+    ' | sort -u
+}
+
+# Clasifica una ruta: huerfana | propio:<pkg> | ajeno:<pkg>
+clasificar_conflicto_pacman() {
+    local ruta="$1" pkg="$2" dueno=""
+    dueno=$(pacman -Qoq -- "$ruta" 2>/dev/null | head -n 1)
+    if [ -z "$dueno" ]; then
+        printf 'huerfana'
+    elif [ "$dueno" = "$pkg" ]; then
+        printf 'propio:%s' "$dueno"
+    else
+        printf 'ajeno:%s' "$dueno"
+    fi
+}
+
+# Copia de seguridad con la jerarquía original bajo $dest, verificando cada
+# elemento copiado. Devuelve 1 y aborta si algo no se pudo copiar.
+backup_conflictos_pacman() {
+    local dest="$1"; shift
+    local ruta destino estado=0
+    mkdir -p "$dest" 2>/dev/null || return 1
+    for ruta in "$@"; do
+        [ -e "$ruta" ] || [ -L "$ruta" ] || continue
+        destino="${dest}${ruta}"
+        mkdir -p "$(dirname "$destino")" 2>/dev/null || { estado=1; continue; }
+        if [ -L "$ruta" ]; then
+            cp -a -- "$ruta" "$destino" 2>/dev/null || { estado=1; continue; }
+            [ -L "$destino" ] || estado=1
+        elif [ -d "$ruta" ]; then
+            cp -a -- "$ruta" "$destino" 2>/dev/null || { estado=1; continue; }
+            [ -d "$destino" ] || estado=1
+        else
+            cp -a -- "$ruta" "$destino" 2>/dev/null || { estado=1; continue; }
+            cmp -s -- "$ruta" "$destino" 2>/dev/null || estado=1
+        fi
+        if [ "$estado" -ne 0 ]; then
+            alerta "No se pudo verificar la copia de: $ruta"
+            return 1
+        fi
+        nota "  Backup: $destino"
+    done
+    return 0
+}
+
+# Busca el último intento de actualización/instalación que contenga un conflicto
+# de archivos de pacman. Así el usuario no tiene que copiar/pegar la salida.
+conflicto_desde_ultimo_log() {
+    local f visto="" candidatos=()
+    [ -n "${ACT_LOG_DETALLE:-}" ] && candidatos+=("$ACT_LOG_DETALLE")
+    candidatos+=("${TMPDIR:-/tmp}/stk-actualizacion-detalle.log")
+    while IFS= read -r f; do
+        [ -n "$f" ] && candidatos+=("$f")
+    done < <(ls -t "$REPORT_DIR"/*.log 2>/dev/null | head -n 5)
+    candidatos+=("${LOG_FILE:-/var/log/stk_mantenimiento.log}")
+    for f in "${candidatos[@]}"; do
+        [ -r "$f" ] || continue
+        case " $visto " in *" $f "*) continue ;; esac
+        visto+=" $f"
+        if grep -qE 'existe en el sistema de archivos|exists in filesystem' "$f" 2>/dev/null; then
+            printf '%s' "$f"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# Ejecuta una transacción de pacman en primer plano: la salida se ve en vivo
+# (con PTY vía `script` para que pacman dibuje su barra de descarga) y se guarda
+# íntegra en el informe. stdin es /dev/null para que nunca se quede esperando
+# una confirmación; --noconfirm ya está en los comandos que lo usan.
+CONFLICTO_SALIDA=""
+CONFLICTO_RC=0
+ejecutar_conflicto_pacman() {
+    local label="$1"
+    shift
+    local seg="${CONFLICTO_TIMEOUT:-1800}" rc=0 inicio fin archivo cmd_display cmdstr
+    local -a runner=() timeo=()
+    local pipe_rc=0
+
+    cmd_display=$(printf '%q ' "$@"); cmd_display=${cmd_display% }
+    archivo="$REPORT_DIR/pacman_conflictos_$(date '+%Y%m%d_%H%M%S')_$$.log"
+    mkdir -p "$REPORT_DIR" 2>/dev/null || true
+
+    echo ""
+    echo -e " ${AZUL_BRILLANTE}➤ $label${RESET}"
+    echo -e " ${GRIS_CLARO}   Comando: $cmd_display${RESET}"
+    nota "La salida se muestra en directo y se guarda en: $archivo"
+
+    if [ "${CONFLICTO_SIN_PTY:-false}" != true ] \
+       && command -v script >/dev/null 2>&1 \
+       && script -q -e -c true /dev/null >/dev/null 2>&1; then
+        cmdstr=$(printf '%q ' "$@"); cmdstr=${cmdstr% }
+        runner=(script -q -e -c "$cmdstr" /dev/null)
+    elif command -v stdbuf >/dev/null 2>&1; then
+        # Sin PTY pacman pierde la barra, pero al menos no debe quedar en búfer.
+        runner=(stdbuf -oL -eL -- "$@")
+    else
+        runner=("$@")
+    fi
+    if command -v timeout >/dev/null 2>&1; then
+        timeo=(timeout -k 2 "$seg")
+    fi
+
+    inicio=$(date +%s 2>/dev/null || echo 0)
+    PASOS_EJECUTADOS=$(( PASOS_EJECUTADOS + 1 ))
+    (
+        export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a UCF_FORCE_CONFFOLD=1
+        "${timeo[@]}" "${runner[@]}" </dev/null
+    ) 2>&1 | tee "$archivo"
+    pipe_rc=${PIPESTATUS[0]}
+    rc=$pipe_rc
+    fin=$(date +%s 2>/dev/null || echo 0)
+
+    CONFLICTO_SALIDA=$(cat -- "$archivo" 2>/dev/null || true)
+    CONFLICTO_RC=$rc
+    PASO_SALIDA="$CONFLICTO_SALIDA"
+    PASO_RC=$rc
+    PASO_ACCIONABLE=0
+    if [ "$rc" -ne 0 ] && printf '%s\n' "$CONFLICTO_SALIDA" | grep -qE '^(error|advertencia|warning):'; then
+        PASO_ACCIONABLE=1
+    fi
+    nota "Duración: $(( fin - inicio ))s"
+    if [ "$rc" -eq 0 ]; then
+        ok "Paso completado: $label"
+        registrar_log "$LOG_INFO" "Paso OK (pacman): $cmd_display"
+    else
+        alerta "Paso fallido (código $rc): $label"
+        printf '%s\n' "$CONFLICTO_SALIDA" | grep -E '^(error|advertencia|warning):' | head -n 10 | sed 's/^/    /'
+        registrar_log "$LOG_ERR" "Paso fallido (pacman, código $rc): $cmd_display"
+    fi
+    return "$rc"
+}
+
+# Lee líneas desde /dev/tty cuando hay terminal de control (el menú FZF puede
+# dejar stdin redirigido), si no, desde stdin. Se termina con "FIN" o Ctrl-D.
+leer_lineas_tty() {
+    local linea=""
+    if : </dev/tty 2>/dev/null; then
+        while IFS= read -r linea </dev/tty; do
+            [ "$linea" = "FIN" ] && break
+            printf '%s\n' "$linea"
+        done
+    else
+        while IFS= read -r linea; do
+            [ "$linea" = "FIN" ] && break
+            printf '%s\n' "$linea"
+        done
+    fi
+}
+
+# Lee el texto del error: se pega y se termina con una línea "FIN" (o Ctrl-D).
+leer_salida_conflicto() {
+    echo ""
+    nota "Pega la salida del error de pacman y termina con una línea que diga FIN (o Ctrl-D)."
+    leer_lineas_tty
+}
+
+menu_conflictos_archivos() {
+    local gestor="pacman" salida="${1:-}" manual=false paquete="" ruta="" dueno="" clase=""
+    local backup="" rc=0 elementos=0 opciones="" sel candidato="" label=""
+    local -a pares=() rutas=() paquetes=() overwrite=() conflictos_ajenos=()
+    local -a cmd_args=()
+
+    stk_limpiar
+    stk_header
+    echo -e " ${MAGENTA}--- CONFLICTOS DE ARCHIVOS (PACMAN) ---${RESET}"
+    echo -e " ${ROJO_BRILLANTE}⚠️  PELIGRO: esta acción sobrescribe archivos existentes en el sistema.${RESET}"
+    nota "Solo debe usarse cuando los archivos son restos huérfanos de una instalación"
+    nota "interrumpida o pertenecen al mismo paquete. Nunca se usa --overwrite '*'."
+    nota "Se hará una copia de seguridad verificable antes de tocar nada, y no se"
+    nota "borrará esa copia salvo que tú lo confirmes al terminar correctamente."
+    if ! confirmar "¿Has leído el aviso y deseas continuar?" N; then
+        registrar_log "$LOG_INFO" "Conflictos de archivos: descartado tras el aviso de peligro."
+        return 1
+    fi
+
+    if pacman_activo; then
+        alerta "Hay un pacman/lock activo: no se puede resolver ahora."
+        registrar_log "$LOG_WARN" "Conflictos de archivos abortados: gestor activo o lock presente."
+        return 1
+    fi
+
+    if [ -z "$salida" ]; then
+        candidato=$(conflicto_desde_ultimo_log 2>/dev/null || true)
+        opciones=""
+        [ -n "$candidato" ] && opciones+="1. 📄 Usar el conflicto detectado en $candidato"$'\n'
+        opciones+="2. 📋 Pegar la salida del error de pacman"$'\n'
+        opciones+="3. ✍️  Indicar paquete y rutas manualmente"$'\n'
+        opciones+="4. ↩ Volver"
+        sel=$(printf '%s\n' "$opciones" | stk_fzf_menu "Origen de los conflictos" "REPAIR4ME · CONFLICTOS" 16) || return 1
+        case "$sel" in
+            *"detectado en"*)
+                salida=$(cat -- "$candidato" 2>/dev/null)
+                nota "Usando la salida del último intento: $candidato"
+                ;;
+            *"Pegar la salida"*)
+                salida=$(leer_salida_conflicto)
+                ;;
+            *"Indicar paquete"*)
+                manual=true
+                nota "Escribe el nombre del paquete (ej. electron43) y las rutas, una por línea; termina con FIN o Ctrl-D."
+                local linea primera=true
+                while IFS= read -r linea; do
+                    [ -z "$linea" ] && continue
+                    if [ "$primera" = true ]; then
+                        paquete=$linea; primera=false
+                    else
+                        pares+=("$paquete|$linea")
+                    fi
+                done < <(leer_lineas_tty)
+                ;;
+            *) return 0 ;;
+        esac
+        if [ "$manual" = false ]; then
+            mapfile -t pares < <(printf '%s\n' "$salida" | rutas_conflicto_pacman)
+        fi
+    else
+        mapfile -t pares < <(printf '%s\n' "$salida" | rutas_conflicto_pacman)
+    fi
+
+    if [ ${#pares[@]} -eq 0 ]; then
+        alerta "No se ha detectado ningún conflicto «existe en el sistema de archivos»."
+        nota "Este menú resuelve conflictos de instalación, no archivos alterados (para eso usa «Reparar gestor»)."
+        registrar_log "$LOG_INFO" "Conflictos de archivos: no se detectaron rutas en conflicto."
+        return 1
+    fi
+
+    echo ""
+    echo -e " ${AZUL_BRILLANTE}Rutas detectadas y su propiedad actual:${RESET}"
+    for par in "${pares[@]}"; do
+        paquete=${par%%|*}; ruta=${par#*|}
+        [ -e "$ruta" ] || [ -L "$ruta" ] || continue
+        clase=$(clasificar_conflicto_pacman "$ruta" "$paquete")
+        case "$clase" in
+            huerfana)    nota "  [HUÉRFANA]  $paquete → $ruta (no pertenece a ningún paquete)" ;;
+            propio:*)    nota "  [DEL PAQUETE] $paquete → $ruta" ;;
+            ajeno:*)     conflictos_ajenos+=("$paquete|$ruta|$clase")
+                         alerta "  [AJENA]     $paquete → $ruta (pertenece a ${clase#ajeno:})" ;;
+        esac
+        rutas+=("$ruta")
+        case " ${paquetes[*]} " in *" $paquete "*) ;; *) paquetes+=("$paquete") ;; esac
+        elementos=$(( elementos + 1 ))
+    done
+
+    if [ "$elementos" -eq 0 ]; then
+        nota "Ninguna de las rutas existe actualmente; no hay nada que sobrescribir."
+        return 0
+    fi
+
+    if [ ${#conflictos_ajenos[@]} -gt 0 ]; then
+        echo ""
+        alerta "Hay ${#conflictos_ajenos[@]} ruta(s) en conflicto que pertenecen a otros paquetes; no se sobrescriben."
+        nota "Primero resuelve ese conflicto de paquetes"
+        nota "(por ejemplo, desinstala o reemplaza el paquete propietario)."
+        registrar_log "$LOG_WARN" "Conflictos de archivos abortados: ${#conflictos_ajenos[@]} ruta(s) pertenecen a otros paquetes."
+        return 1
+    fi
+
+    # Copia de seguridad ANTES de cualquier cambio, con ruta trazable.
+    local base_backup="${BACKUP_BASE_CONFLICTOS:-/var/log/repair4me}"
+    [ -w "$base_backup" ] || base_backup="${HOME:-/tmp}/.local/state/stk/repair4me"
+    backup="${base_backup}/backup-conflictos-$(date '+%Y%m%d_%H%M%S')_$$"
+    echo ""
+    nota "Copia de seguridad previa en: $backup"
+    if ! confirmar "¿Crear la copia de seguridad y continuar?" S; then
+        registrar_log "$LOG_INFO" "Conflictos de archivos: copia de seguridad rechazada."
+        return 1
+    fi
+    if ! backup_conflictos_pacman "$backup" "${rutas[@]}"; then
+        alerta "La copia no se pudo verificar. No se ha modificado ningún archivo."
+        registrar_log "$LOG_ERR" "Conflictos de archivos abortados: falló la copia de seguridad en $backup."
+        return 1
+    fi
+    ok "Copia de seguridad verificada: $backup"
+    registrar_log "$LOG_WARN" "Copia de seguridad antes de sobrescribir conflictos: $backup"
+
+    for ruta in "${rutas[@]}"; do
+        overwrite+=(--overwrite "$ruta")
+    done
+
+    echo ""
+    nota "Las rutas se sobrescribirán solo con coincidencia exacta (--overwrite por ruta)."
+    opciones="1. 🔧 Reinstalar solo los paquetes en conflicto
+2. 🔄 Reintentar la actualización completa (pacman -Syu)
+3. ↩ Volver (conservar la copia de seguridad)"
+    sel=$(printf '%s\n' "$opciones" | stk_fzf_menu "Acción" "REPAIR4ME · CONFLICTOS" 14) || sel="3."
+    case "${sel%%.*}" in
+        1)
+            label="Reinstalar paquetes en conflicto"
+            cmd_args=(pacman -S --noconfirm --color never "${overwrite[@]}" "${paquetes[@]}")
+            ;;
+        2)
+            label="Reintentar actualización completa (pacman -Syu)"
+            cmd_args=(pacman -Syu --noconfirm --color never "${overwrite[@]}")
+            ;;
+        *)
+            nota "Sin cambios. La copia de seguridad permanece en: $backup"
+            return 0
+            ;;
+    esac
+    local cmd_display
+    cmd_display=$(printf '%q ' "${cmd_args[@]}"); cmd_display=${cmd_display% }
+    echo ""
+    echo -e " ${AZUL_BRILLANTE}Comando a ejecutar:${RESET} $cmd_display"
+
+    if ! confirmar "¿Ejecutar ahora ese comando?" N; then
+        nota "Sin cambios. La copia de seguridad permanece en: $backup"
+        registrar_log "$LOG_INFO" "Conflictos de archivos: acción rechazada ($cmd_display)."
+        return 1
+    fi
+
+    registrar_log "$LOG_WARN" "Resolución de conflictos aceptada: $cmd_display (backup: $backup)"
+    ejecutar_conflicto_pacman "$label" "${cmd_args[@]}"
+    rc=$?
+
+    if [ "$rc" -eq 0 ]; then
+        ok "Conflicto resuelto. Comprobando integridad de: ${paquetes[*]}"
+        ejecutar_paso 600 "Verificar paquetes implicados" "pacman -Qkk ${paquetes[*]}" "$gestor"
+        if [ "$PASO_RC" -ne 0 ] && [ "$PASO_ACCIONABLE" -eq 1 ]; then
+            alerta "pacman -Qkk sigue mostrando incidencias accionables; conserva el backup."
+            rc=1
+        fi
+    else
+        alerta "La operación falló (código $rc). El backup NO se ha borrado: $backup"
+        registrar_log "$LOG_ERR" "Resolución de conflictos falló (código $rc); backup conservado: $backup"
+    fi
+
+    if [ "$rc" -eq 0 ]; then
+        echo ""
+        if confirmar "¿Borrar ahora la copia de seguridad ($backup), ya que todo salió bien?" N; then
+            if rm -rf -- "$backup" 2>/dev/null; then
+                ok "Copia de seguridad eliminada."
+                registrar_log "$LOG_INFO" "Backup de conflictos eliminado tras éxito: $backup"
+            else
+                alerta "No se pudo borrar el backup: $backup"
+                registrar_log "$LOG_ERR" "No se pudo eliminar el backup: $backup"
+            fi
+        else
+            nota "Copia de seguridad conservada en: $backup"
+            registrar_log "$LOG_INFO" "Backup de conflictos conservado por decisión del usuario: $backup"
+        fi
+    fi
+    return "$rc"
+}
+
 mostrar_ayuda() {
     echo -e "${CIAN}REPAIR4ME ${VER} - ${DESCRIPCION}${RESET}"
     echo -e "${BLANCO}Autor:${RESET} ${AUTOR}"
@@ -858,6 +1239,7 @@ mostrar_ayuda() {
     echo -e "${AMARILLO}Uso:${RESET} bash $0 [OPCIÓN]"
     echo ""
     echo -e "  ${VERDE}--gestor, -g GESTOR${RESET} Reparar un gestor concreto sin elegir."
+    echo -e "  ${VERDE}--conflictos, -C${RESET}     Menú guiado para conflictos de archivos (pacman)."
     echo -e "  ${VERDE}--stk-header${RESET}       Uso interno para cabeceras vivas de FZF."
     echo -e "  ${VERDE}--help${RESET}              Muestra esta ayuda."
     echo ""
@@ -873,6 +1255,9 @@ mostrar_ayuda() {
     echo -e "guiada de la DB local (copia + retirada de la entrada + reinstalación).${RESET}"
     echo -e "${AMARILLO}Si hay directorios download-* huérfanos en el caché de pacman, se ofrece"
     echo -e "retirarlos con confirmación (nunca con pacman o lock activo).${RESET}"
+    echo -e "${AMARILLO}El menú --conflictos resuelve «existe en el sistema de archivos» con aviso"
+    echo -e "de peligro, clasificación con pacman -Qo, backup previo verificado, --overwrite"
+    echo -e "solo en rutas exactas y pregunta de borrar el backup si todo salió bien.${RESET}"
     echo ""
     echo -e "${VERDE}Las verificaciones se ejecutan sin preguntar (solo lectura)."
     echo -e "Las reparaciones y reinstalaciones sí piden confirmación s/N.${RESET}"
@@ -883,6 +1268,30 @@ mostrar_ayuda() {
     echo -e "${ROJO_BRILLANTE}Requiere root. No desbloquea, no reinicia servicios ni el sistema.${RESET}"
 }
 
+menu_repair4me() {
+    local sel
+    while true; do
+        stk_limpiar
+        stk_header
+        echo -e " ${MAGENTA}--- REPAIR4ME · REPARACIÓN DE GESTORES ---${RESET}"
+        sel=$(printf '%s\n' \
+            "1. 🔧 Verificar / reparar gestor" \
+            "2. 🧱 Resolver conflictos de archivos (pacman)" \
+            "3. ↩ Volver" | stk_fzf_menu "Seleccione" "REPAIR4ME" 14) || break
+        case "$sel" in
+            1.*)
+                reparar_gestor "" || true
+                stk_volver_menu "Presione Enter para volver al menú de REPAIR4ME..."
+                ;;
+            2.*)
+                menu_conflictos_archivos || true
+                stk_volver_menu "Presione Enter para volver al menú de REPAIR4ME..."
+                ;;
+            *) break ;;
+        esac
+    done
+}
+
 punto_entrada() {
     if [ "$(id -u)" -ne 0 ]; then
         echo -e "${ROJO_BRILLANTE}❌ REPAIR4ME necesita privilegios de root.${RESET}" >&2
@@ -890,11 +1299,12 @@ punto_entrada() {
         return 1
     fi
 
-    local gestor=""
+    local gestor="" accion="menu"
     case "${1:-}" in
         --help|-h) mostrar_ayuda; return 0 ;;
         --stk-header) stk_header; return 0 ;;
-        --gestor|-g) gestor="${2:-}" ;;
+        --gestor|-g) gestor="${2:-}"; accion="gestor" ;;
+        --conflictos|-C) accion="conflictos" ;;
     esac
 
     registrar_log "$LOG_INFO" "REPAIR4ME iniciado."
@@ -915,12 +1325,16 @@ punto_entrada() {
 
     local rc=0
     detectar_gestores
-    reparar_gestor "$gestor" || rc=$?
+    case "$accion" in
+        conflictos) menu_conflictos_archivos || rc=$? ;;
+        gestor)     reparar_gestor "$gestor" || rc=$? ;;
+        *)          menu_repair4me || rc=$? ;;
+    esac
 
     echo ""
     nota "Pasos ejecutados: $PASOS_EJECUTADOS · informes en $REPORT_DIR"
     registrar_log "$LOG_INFO" "REPAIR4ME finalizado (pasos ejecutados: $PASOS_EJECUTADOS, código $rc)."
-    stk_volver_menu "Presione Enter para volver al menú de Software..."
+    stk_volver_menu "Presione Enter para continuar..."
     stk_salir "REPAIR4ME" "Saliendo de REPAIR4ME..."
     return "$rc"
 }

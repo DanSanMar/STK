@@ -161,5 +161,117 @@ check "rutas de permisos extraidas" "$rutas" "/usr/lib/utempter/utempter /var/lo
 )
 [ $? -eq 0 ] || falla=1
 
+printf '=== menu guiado de conflictos de archivos ===\n'
+salida_conflicto='error: no se pudo realizar la operación (archivos en conflicto)
+electron43: /usr/bin/electron43 existe en el sistema de archivos
+electron43: /usr/lib/electron43/LICENSE existe en el sistema de archivos
+electron43: /usr/lib/electron43/electron existe en el sistema de archivos'
+pares=$(printf '%s\n' "$salida_conflicto" | rutas_conflicto_pacman)
+check "extrae pares paquete|ruta" "$(printf '%s\n' "$pares" | wc -l)" "3"
+check "extrae ruta exacta" "$(printf '%s\n' "$pares" | head -n 1)" "electron43|/usr/bin/electron43"
+pares_ing=$(printf 'error: foo: /opt/a exists in filesystem\nfoo: /opt/b exists in filesystem\n' | rutas_conflicto_pacman)
+check "acepta ingles y formato agrupado" "$(printf '%s\n' "$pares_ing" | wc -l)" "2"
+
+(
+    pacman() { [ "$1" = -Qoq ] && printf 'electron43'; }
+    check "ruta propia del paquete" "$(clasificar_conflicto_pacman /usr/bin/electron43 electron43)" "propio:electron43"
+    pacman() { [ "$1" = -Qoq ] && printf 'otro-pkg'; }
+    check "ruta de otro paquete" "$(clasificar_conflicto_pacman /usr/bin/electron43 electron43)" "ajeno:otro-pkg"
+    pacman() { return 1; }
+    check "ruta huerfana" "$(clasificar_conflicto_pacman /usr/bin/electron43 electron43)" "huerfana"
+    exit "$falla"
+)
+[ $? -eq 0 ] || falla=1
+
+TMP_CONF=$(mktemp -d /tmp/opencode/repair4me_conf.XXXXXX)
+mkdir -p "$TMP_CONF/orig/usr/bin" "$TMP_CONF/backup"
+printf 'binario' > "$TMP_CONF/orig/usr/bin/electron43"
+backup_conflictos_pacman "$TMP_CONF/backup" "$TMP_CONF/orig/usr/bin/electron43" >/dev/null 2>&1
+[ -f "$TMP_CONF/backup$TMP_CONF/orig/usr/bin/electron43" ] && b=si || b=no
+check "backup verifica y conserva jerarquia" "$b" "si"
+rm -rf "$TMP_CONF"
+
+(
+    TMP_CONF=$(mktemp -d /tmp/opencode/repair4me_menu.XXXXXX)
+    mkdir -p "$TMP_CONF/orig/usr/bin" "$TMP_CONF/orig/usr/lib/electron43" \
+             "$TMP_CONF/backup" "$TMP_CONF/reportes" "$TMP_CONF/tmp"
+    printf 'bin' > "$TMP_CONF/orig/usr/bin/electron43"
+    printf 'lib' > "$TMP_CONF/orig/usr/lib/electron43/electron"
+    REPORT_DIR="$TMP_CONF/reportes"
+    BACKUP_BASE_CONFLICTOS="$TMP_CONF/backup"
+    TMPDIR="$TMP_CONF/tmp"
+    LOG_FILE="$TMP_CONF/stk.log"
+    unset ACT_LOG_DETALLE
+    CONFLICTO_SIN_PTY=true
+    timeout() { shift 3; "$@"; }
+    stdbuf() { while [ "$1" != "--" ]; do shift; done; shift; "$@"; }
+    pacman_activo() { return 1; }
+    ejecutar_paso() { printf 'PASO:%s\n' "$3"; PASO_RC=0; PASO_ACCIONABLE=0; }
+    pacman() {
+        if [ "$1" = -Qoq ]; then
+            case "${MOCK_DUENO:-}" in
+                propio) printf 'electron43'; return 0 ;;
+                ajeno)  printf 'otro-pkg'; return 0 ;;
+                *)      return 1 ;;
+            esac
+        fi
+        printf 'SALIDA_EN_VIVO:%s\n' "$*"
+        return "${MOCK_RC:-0}"
+    }
+    stk_fzf_menu() {
+        case "$1" in
+            *Origen*) printf '1. \xf0\x9f\x93\x84 Usar el conflicto detectado en %s\n' "$TMPDIR/stk-actualizacion-detalle.log" ;;
+            *)        printf '1. Reinstalar\n' ;;
+        esac
+    }
+    salida_conflicto="electron43: $TMP_CONF/orig/usr/bin/electron43 existe en el sistema de archivos
+electron43: $TMP_CONF/orig/usr/lib/electron43/electron existe en el sistema de archivos"
+    printf '%s\n' "$salida_conflicto" > "$TMPDIR/stk-actualizacion-detalle.log"
+    check "detecta conflicto del ultimo intento" "$(conflicto_desde_ultimo_log)" "$TMPDIR/stk-actualizacion-detalle.log"
+
+    # 1) Aviso de peligro rechazado: no se ejecuta nada.
+    confirmar() { [ "$1" = "¿Has leído el aviso y deseas continuar?" ] && return 1; return 0; }
+    MOCK_DUENO=""
+    out=$(menu_conflictos_archivos "$salida_conflicto" 2>&1)
+    case "$out" in *SALIDA_EN_VIVO*) p=si ;; *) p=no ;; esac
+    check "aviso de peligro rechazado no ejecuta" "$p" "no"
+
+    # 2) Ruta de otro paquete: se bloquea antes del backup.
+    confirmar() { return 0; }
+    MOCK_DUENO="ajeno"
+    out=$(menu_conflictos_archivos "$salida_conflicto" 2>&1)
+    case "$out" in *'pertenecen a otros paquetes'*) p=si ;; *) p=no ;; esac
+    check "ruta ajena bloquea la resolucion" "$p" "si"
+    [ -z "$(ls -A "$TMP_CONF/backup")" ] && b=si || b=no
+    check "ruta ajena no crea backup" "$b" "si"
+
+    # 3) Flujo correcto: deteccion automatica, salida en directo, overwrite
+    #    exacto y borrado del backup tras exito.
+    MOCK_DUENO=""
+    MOCK_RC=0
+    out=$(menu_conflictos_archivos 2>&1)
+    case "$out" in *'Usando la salida del último intento'*) p=si ;; *) p=no ;; esac
+    check "usa la salida detectada del ultimo intento" "$p" "si"
+    case "$out" in *'SALIDA_EN_VIVO:-S --noconfirm --color never'*"--overwrite $TMP_CONF/orig/usr/bin/electron43"*) p=si ;; *) p=no ;; esac
+    check "muestra salida en vivo y overwrite exacto" "$p" "si"
+    [ -n "$(find "$TMP_CONF/reportes" -name 'pacman_conflictos_*.log' -print -quit)" ] && b=si || b=no
+    check "guarda informe de la transaccion" "$b" "si"
+    case "$out" in *'Copia de seguridad eliminada'*) p=si ;; *) p=no ;; esac
+    check "pregunta borrar backup y lo elimina" "$p" "si"
+
+    # 4) Si se rechaza borrar, el backup se conserva.
+    confirmar() {
+        case "$1" in *'¿Borrar ahora la copia de seguridad'*) return 1 ;; *) return 0 ;; esac
+    }
+    out=$(menu_conflictos_archivos "$salida_conflicto" 2>&1)
+    [ -n "$(ls -A "$TMP_CONF/backup")" ] && b=si || b=no
+    check "rechazar borrado conserva el backup" "$b" "si"
+    case "$out" in *'Copia de seguridad conservada'*) p=si ;; *) p=no ;; esac
+    check "informa de backup conservado" "$p" "si"
+    rm -rf "$TMP_CONF"
+    exit "$falla"
+)
+[ $? -eq 0 ] || falla=1
+
 printf '\nResultado: %s\n' "$([ "$falla" -eq 0 ] && echo OK || echo FALLIDO)"
 exit "$falla"

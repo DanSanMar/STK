@@ -213,12 +213,13 @@ menu_software() {
                     printf "\033[32mUso:\033[0m Control profesional para equipo personal o servidor.\n"
                     ;;
                 2)
-                    printf "\033[1;36m🔧 REPARAR GESTOR (UNLOCK4ME)\033[0m\n\n"
-                    printf "Solo la acción de reparación/verificación, sin desbloquear nada.\n\n"
+                    printf "\033[1;36m🔧 REPARAR GESTOR (REPAIR4ME)\033[0m\n\n"
+                    printf "Verificación/reparación y resolución de conflictos de archivos.\n\n"
                     printf "\033[33mIncluye:\033[0m\n"
                     printf "  • Verificación de integridad según distro (dpkg, rpm, pacman, apk)\n"
                     printf "  • Reparación guiada: configure -a, -f install, rebuilddb, fix\n"
-                    printf "  • Reinstalación guiada de paquetes con incidencias\n\n"
+                    printf "  • Reinstalación guiada de paquetes con incidencias\n"
+                    printf "  • Conflictos pacman «existe en el sistema de archivos»: aviso, backup previo verificado, --overwrite exacto y borrado condicional del backup\n\n"
                     printf "\033[32mUso:\033[0m Antes de actualizar o instalar. Requiere root.\n"
                     ;;
                 3)
@@ -235,7 +236,7 @@ menu_software() {
                     printf "Regresa al menú principal.\n"
                     ;;
             esac'
-        accion=$(echo -e "1. 🔄 Actualización manual profesional\n2. 🔧 Reparar gestor (UNLOCK4ME)\n3. 📦 Gestionar programas\n4. ↩ Volver" | \
+        accion=$(echo -e "1. 🔄 Actualización manual profesional\n2. 🔧 Reparar gestor (REPAIR4ME)\n3. 📦 Gestionar programas\n4. ↩ Volver" | \
             stk_fzf preview "Seleccione" "SOFTWARE Y ACTUALIZACIONES" "$preview_soft")
         if [[ $? -ne 0 || "$accion" == *"Volver"* ]]; then break; fi
         case ${accion%%.*} in
