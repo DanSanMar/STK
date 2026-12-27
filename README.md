@@ -126,6 +126,7 @@ El script lee las variables de `/etc/os-release` con lógica de caída escalonad
 
 ### 🔧 Reparación de Gestores (REPAIR4ME)
 * **Reparación guiada multi-distro:** Módulo independiente que verifica y repara `apt`/dpkg, DNF/RPM, `pacman`, `zypper`, `apk` y consulta `rpm-ostree` (solo lectura). Muestra un latido de progreso mientras corre cada comando, identifica paquetes con incidencias y propone reinstalarlos con confirmación. Se accede desde **Software y actualizaciones → 2. Reparar gestor**; UNLOCK4ME lo reutiliza desde Mantenimiento. Admite `--gestor|-g` y `--help`.
+* **Menú guiado de conflictos de archivos (pacman):** Para el error `existe en el sistema de archivos` (p. ej. `electron43: /usr/bin/electron43 existe en el sistema de archivos`), integrado en el menú de REPAIR4ME: detecta automáticamente el conflicto del último intento de actualización (`/tmp/stk-actualizacion-detalle.log` o informes recientes) y, si no lo encuentra, permite pegar la salida o indicar paquete/rutas. Muestra aviso de peligro y confirmación explícita, clasifica cada ruta con `pacman -Qo` (bloquea si pertenece a otro paquete), crea una **copia de seguridad previa verificada** en `/var/log/repair4me/backup-conflictos-*`, aplica `--overwrite` **solo en las rutas exactas** (nunca `'*'`) para reinstalar el paquete o reintentar `pacman -Syu` mostrando la salida de pacman **en directo** (con PTY/barras de descarga si hay `script`) y con `stdin` cerrado para que no se quede esperando, verifica con `pacman -Qkk` y, solo si todo salió bien, pregunta si se debe borrar el backup. Se accede desde **Software y actualizaciones → 2. Reparar gestor (REPAIR4ME) → 2. Resolver conflictos de archivos**, con `-C, --conflictos` o `bash repair4me.sh --conflictos`. Requiere root y no actúa si hay pacman/lock activo. **Alcance actual: solo pacman**; otros gestores (`dpkg`/`apt`, `rpm`/`dnf`, `zypper`, `apk`) tienen conflictos de archivos equivalentes pero requieren su propio adaptador (formato de error, consulta de propietario y opción de sobrescritura distintos).
 
 ### ⚙️ Administración y Servicios
 * **Gestión de Usuarios:** Creación, edición y eliminación interactiva mediante `fzf` de usuarios estándar (UID >= 1000) con asignación dinámica de grupos administrativos (`sudo`/`wheel`).
@@ -205,7 +206,12 @@ Si ya has clonado STK, ejecuta `sudo ./stk.sh` y elige `s` cuando falten herrami
 
 ## 📝 Registro de Cambios
 
-### 📝 v7.2.4 (Actual)
+### 📝 v7.2.5 (Actual)
+* **REPAIR4ME: menú guiado de conflictos de archivos (pacman):** nuevo flujo dentro de REPAIR4ME para el error `existe en el sistema de archivos`: aviso de peligro, detección automática del conflicto del último intento (o pegado/manual), clasificación con `pacman -Qo` (bloquea rutas de otros paquetes), backup previo verificado, `--overwrite` solo en rutas exactas y borrado del backup solo si todo salió bien tras `pacman -Qkk`.
+* **Progreso visible y sin bloqueo:** la reinstalación o el `pacman -Syu` se muestran en directo con PTY/barras si hay `script` (o `stdbuf` como respaldo) y `stdin` cerrado; se guarda el informe en `/var/log/repair4me/`. El resumen del modo auto avisa del conflicto y remite a la reparación. Acceso: **Software → 2. Reparar gestor → 2. Resolver conflictos** y `-C, --conflictos`.
+* **Alcance:** de momento solo pacman; queda documentado que otros gestores necesitan adaptadores propios.
+
+### 📝 v7.2.4
 * **HASH4ME: sin saltos de línea y selección más legible:** todas las líneas del panel (bordes, metadatos, hashes, marcas, barra y avisos) se ajustan al ancho real del terminal con margen, de modo que no se parten en dos renglones. En el selector FZF el **nombre del archivo aparece primero y resaltado en negrita**, seguido del tamaño y la carpeta atenuados y recortados; el preview sigue mostrando ruta, tamaño y tipo del archivo elegido.
 
 ### 📝 v7.2.3
